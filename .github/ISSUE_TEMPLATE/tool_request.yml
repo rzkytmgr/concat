@@ -1,0 +1,40 @@
+name: Tool request or improvement
+description: Suggest a new tool, or a change to one that already exists.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every tool here runs entirely in the browser, with no server. Ideas that need one (fetching URLs, sending email, storing data online) usually can't be added.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Type
+      options:
+        - New tool
+        - Improvement to an existing tool
+    validations:
+      required: true
+  - type: input
+    id: tool
+    attributes:
+      label: Existing tool
+      description: Only for improvements. The tool's name or URL.
+      placeholder: JSON formatter
+  - type: textarea
+    id: idea
+    attributes:
+      label: What it should do
+      description: Describe the tool or the change, and the problem it solves for you.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: A sample input and the output you'd expect, if that makes the idea clearer.
+  - type: textarea
+    id: elsewhere
+    attributes:
+      label: Done well elsewhere
+      description: Links to other tools or libraries that already do this, if you know any.

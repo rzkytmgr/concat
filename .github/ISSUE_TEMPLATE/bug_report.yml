@@ -1,0 +1,44 @@
+name: Bug report
+description: A tool gives a wrong result, shows an error, or looks broken.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Don't paste passwords, keys, tokens or private files, even though the tools themselves never upload anything. A made-up input that shows the same problem is just as useful.
+  - type: input
+    id: page
+    attributes:
+      label: Tool or page
+      description: The tool's name or its URL.
+      placeholder: SHA hash (/concat/tools/sha/)
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The wrong output, the error message, or what looked broken. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: For a wrong result, the correct one and where it comes from (another tool, a spec, a test vector) if you know.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Input and steps
+      description: The input you used and the options you picked, so the problem can be reproduced.
+      placeholder: |
+        1. Pasted "abc"
+        2. Picked SHA-512
+        3. ...
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: Firefox 133 on Windows 11
+    validations:
+      required: true
