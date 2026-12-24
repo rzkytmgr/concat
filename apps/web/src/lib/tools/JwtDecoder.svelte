@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { decodeJwt, relativeTime } from '@concat/core';
-	import CodeEditor from '#lib/components/CodeEditor.svelte';
 	import CodeView from '#lib/components/CodeView.svelte';
 	import CopyButton from '#lib/components/CopyButton.svelte';
+	import Workspace from '#lib/components/Workspace.svelte';
 	import { escapeHtml } from '#lib/highlight.js';
 
 	let token = $state('');
@@ -85,109 +85,116 @@
 		if (jwt.status === 'valid' && exp) return { tone: 'ok', text: `Not expired, ends ${relativeTime(exp.ms, now)}`, sub: fmtDate(exp.ms) };
 		return { tone: 'warn', text: 'No expiry time', sub: 'The token has no "exp" claim.' };
 	});
+
+	const result = $derived({ output: decoded?.ok ? payloadText : '', error: decoded && !decoded.ok ? decoded.error : '' });
+	const SAMPLE =
+		'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6IjIwMjYta2V5LTEifQ.eyJpc3MiOiJodHRwczovL2F1dGguZXhhbXBsZS5jb20iLCJzdWIiOiJ1c2VyXzQyIiwiYXVkIjoiZXhhbXBsZS1hcGkiLCJuYW1lIjoiSmFuZSBEb2UiLCJlbWFpbCI6ImphbmVAZXhhbXBsZS5jb20iLCJyb2xlcyI6WyJlZGl0b3IiXSwiaWF0IjoxNzk4MDcwNDAwLCJleHAiOjE4MzAwMDAwMDB9.bm90LWEtcmVhbC1zaWduYXR1cmUtanVzdC1hLXNhbXBsZSEh';
 </script>
 
-<div class="card">
-	<div class="card-head">
-		<label class="card-title" for="jwt-in">Token</label>
-		{#if jwt}<span class="hint">{jwt.header.alg ? `Signed with ${String(jwt.header.alg)}` : ''}</span>{/if}
-		<div class="card-actions">
-			<button type="button" class="btn quiet" onclick={() => (token = '')} disabled={!token}>Clear</button>
-		</div>
-	</div>
-	<CodeEditor
-		id="jwt-in"
-		bind:value={token}
-		{render}
-		minHeight="150px"
-		placeholder="Paste a token, with or without “Bearer”: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.signature"
-	/>
-</div>
+<Workspace
+	id="jwt"
+	name="JWT decoder"
+	bind:input={token}
+	{result}
+	inputLabel="Token"
+	outputLabel="Decoded"
+	inputRender={render}
+	placeholder="Paste a token, with or without “Bearer”, drop a file, or press Ctrl+O"
+	accept="text/*,.txt,.jwt"
+	ext="json"
+	mime="application/json"
+	saveName={(base) => `${base}.payload.json`}
+	wrapLines
+	sample={SAMPLE}
+	okLabel={jwt?.kind === 'jwe' ? 'Encrypted token (JWE)' : status ? status.text : 'Decoded'}
+	errorLabel="Not a JWT"
+	extra={jwt?.header.alg ? `Signed with ${String(jwt.header.alg)}` : ''}
+>
+	{#snippet outputTools()}
+		{#if jwt}<span class="push">{jwt.kind === 'jwe' ? 'JWE' : 'JWS'} · {Object.keys(jwt.header).length} header fields{claims.length ? ` · ${claims.length} claims` : ''}</span>{/if}
+	{/snippet}
 
-{#if decoded && !decoded.ok}
-	<p class="notice is-error top" role="alert">
-		<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 5v3.5M8 11h.01" /></svg>
-		{decoded.error}
-	</p>
-{/if}
+	{#snippet outputBody()}
+		<div class="decoded">
+			{#if jwt}
+				{#if status}
+					<div class="status {status.tone}" role="status">
+						<strong>{status.text}</strong>
+						<span>{status.sub}</span>
+					</div>
+				{/if}
+				{#if jwt.warnings.length}
+					<ul class="warnings">
+						{#each jwt.warnings as w (w)}<li>{w}</li>{/each}
+					</ul>
+				{/if}
 
-{#if jwt}
-	{#if status}
-		<div class="status {status.tone}" role="status">
-			<strong>{status.text}</strong>
-			<span>{status.sub}</span>
-		</div>
-	{/if}
-	{#if jwt.warnings.length}
-		<ul class="warnings">
-			{#each jwt.warnings as w (w)}<li>{w}</li>{/each}
-		</ul>
-	{/if}
-
-	<div class="io">
-		<section class="card">
-			<div class="card-head">
-				<h2 class="card-title"><span class="dot p0"></span>Header</h2>
-				<div class="card-actions"><CopyButton value={headerJson} label="Copy header" /></div>
-			</div>
-			<CodeView value={headerJson} lang="json" label="Header" />
-			<table class="claims">
-				<tbody>
-					{#each Object.entries(jwt.header) as [k, v] (k)}
-						<tr>
-							<th><code>{k}</code></th>
-							<td>{show(v)}{#if HEADER[k]}<span class="what">{HEADER[k]}</span>{/if}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
-
-		<section class="card">
-			<div class="card-head">
-				<h2 class="card-title"><span class="dot p1"></span>Payload</h2>
-				{#if jwt.kind === 'jws'}<div class="card-actions"><CopyButton value={payloadText} label="Copy payload" /></div>{/if}
-			</div>
-			{#if jwt.kind === 'jwe'}
-				<p class="empty">Encrypted. Only the holder of the key can read it.</p>
-			{:else}
-				<CodeView value={payloadText} lang={jwt.payloadIsJson ? 'json' : 'plain'} label="Payload" />
-				{#if claims.length}
+				<section class="part" aria-labelledby="jwt-h">
+					<div class="part-head">
+						<h2 id="jwt-h"><span class="dot p0"></span>Header</h2>
+						<CopyButton value={headerJson} label="Copy" compact />
+					</div>
+					<CodeView value={headerJson} lang="json" label="Header" rows={headerJson.split('\n').length} />
 					<table class="claims">
 						<tbody>
-							{#each claims as [k, v] (k)}
-								{@const t = timeOf(k)}
+							{#each Object.entries(jwt.header) as [k, v] (k)}
 								<tr>
 									<th><code>{k}</code></th>
-									<td>
-										{#if t}
-											{fmtDate(t.ms)} <span class="rel">({relativeTime(t.ms, now)})</span>
-										{:else}
-											<span class="val">{show(v)}</span>
-										{/if}
-										{#if CLAIMS[k]}<span class="what">{CLAIMS[k]}</span>{/if}
-									</td>
+									<td>{show(v)}{#if HEADER[k]}<span class="what">{HEADER[k]}</span>{/if}</td>
 								</tr>
 							{/each}
 						</tbody>
 					</table>
+				</section>
+
+				<section class="part" aria-labelledby="jwt-p">
+					<div class="part-head">
+						<h2 id="jwt-p"><span class="dot p1"></span>Payload</h2>
+						{#if jwt.kind === 'jws'}<CopyButton value={payloadText} label="Copy" compact />{/if}
+					</div>
+					{#if jwt.kind === 'jwe'}
+						<p class="empty">Encrypted. Only the holder of the key can read it.</p>
+					{:else}
+						<CodeView value={payloadText} lang={jwt.payloadIsJson ? 'json' : 'plain'} label="Payload" rows={Math.min(24, payloadText.split('\n').length)} />
+						{#if claims.length}
+							<table class="claims">
+								<tbody>
+									{#each claims as [k, v] (k)}
+										{@const t = timeOf(k)}
+										<tr>
+											<th><code>{k}</code></th>
+											<td>
+												{#if t}
+													{fmtDate(t.ms)} <span class="rel">({relativeTime(t.ms, now)})</span>
+												{:else}
+													<span class="val">{show(v)}</span>
+												{/if}
+												{#if CLAIMS[k]}<span class="what">{CLAIMS[k]}</span>{/if}
+											</td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						{/if}
+					{/if}
+				</section>
+
+				{#if jwt.kind === 'jws'}
+					<section class="part" aria-labelledby="jwt-s">
+						<div class="part-head">
+							<h2 id="jwt-s"><span class="dot p2"></span>Signature</h2>
+							{#if jwt.signature}<CopyButton value={jwt.signature} label="Copy" compact />{/if}
+						</div>
+						<p class="sigtext">{jwt.signature || 'Empty'}</p>
+					</section>
 				{/if}
+			{:else}
+				<p class="idle">The header, claims and signature appear here when you paste a token.</p>
 			{/if}
-		</section>
-	</div>
+		</div>
+	{/snippet}
 
-	{#if jwt.kind === 'jws'}
-		<section class="card sig">
-			<div class="card-head">
-				<h2 class="card-title"><span class="dot p2"></span>Signature</h2>
-				{#if jwt.signature}<div class="card-actions"><CopyButton value={jwt.signature} label="Copy signature" /></div>{/if}
-			</div>
-			<p class="sigtext">{jwt.signature || 'Empty'}</p>
-		</section>
-	{/if}
-{/if}
-
-<div class="notes">
+	{#snippet notes()}
 	<p>
 		A JWT is three base64url pieces joined by dots: a header, a payload of claims, and a signature. The first two are only
 		encoded, not encrypted, so anyone holding the token can read them, which is all this page does. Don’t put secrets in a
@@ -198,7 +205,8 @@
 		server that holds the key can verify that. Times are read as seconds since 1970 and shown in your local time zone. The
 		token stays in this tab.
 	</p>
-</div>
+	{/snippet}
+</Workspace>
 
 <style>
 	:global(.jwt-p0) {
@@ -216,28 +224,39 @@
 	:global(.jwt-dot) {
 		color: var(--faint);
 	}
-	.card :global(.code-edit textarea) {
-		word-break: break-all;
+	.push {
+		margin-left: auto;
+		font-size: 12.5px;
+		color: var(--faint);
 	}
-	.top {
-		margin-top: 16px;
+	/* The decoded token, scrolling inside the output pane. */
+	.decoded {
+		flex: 1;
+		min-height: 0;
+		overflow: auto;
+		padding: 16px 20px 24px;
+		background: var(--well);
+	}
+	.idle {
+		margin: 0;
+		font-size: 13.5px;
+		color: var(--faint);
 	}
 	.status {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: baseline;
 		gap: 4px 14px;
-		margin-top: 20px;
-		padding: 14px 20px;
+		padding: 12px 16px;
 		border: 1px solid var(--line);
-		border-radius: var(--radius-lg);
+		border-radius: var(--radius);
 		background: var(--card);
 	}
 	.status strong {
-		font-size: 15px;
+		font-size: 14.5px;
 	}
 	.status span {
-		font-size: 13.5px;
+		font-size: 13px;
 		color: var(--muted);
 	}
 	.status.ok {
@@ -258,18 +277,38 @@
 	.warnings {
 		margin: 12px 0 0;
 		padding-left: 20px;
-		font-size: 14px;
+		font-size: 13.5px;
 		color: var(--muted);
 	}
 	.warnings li + li {
 		margin-top: 4px;
 	}
-	.io {
-		display: grid;
-		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-		gap: 20px;
-		align-items: start;
-		margin-top: 20px;
+	.part {
+		margin-top: 16px;
+		border: 1px solid var(--line);
+		border-radius: var(--radius);
+		background: var(--card);
+		overflow: hidden;
+	}
+	.part-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 8px 10px 8px 16px;
+		border-bottom: 1px solid var(--line);
+	}
+	.part-head h2 {
+		margin: 0;
+		font-size: 12.5px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.part :global(pre.code) {
+		border: 0;
+		border-radius: 0;
+		resize: none;
 	}
 	.dot {
 		display: inline-block;
@@ -291,29 +330,29 @@
 	.claims {
 		width: 100%;
 		border-collapse: collapse;
-		font-size: 13.5px;
+		font-size: 13px;
 	}
 	.claims th,
 	.claims td {
-		padding: 9px 12px;
+		padding: 8px 12px;
 		border-top: 1px solid var(--line);
 		text-align: left;
 		vertical-align: top;
 	}
 	.claims th {
 		width: 1%;
-		padding-left: 24px;
+		padding-left: 16px;
 		white-space: nowrap;
 		font-weight: 500;
 	}
 	.claims td {
-		padding-right: 24px;
+		padding-right: 16px;
 		overflow-wrap: anywhere;
 	}
 	.what {
 		display: block;
 		margin-top: 2px;
-		font-size: 12.5px;
+		font-size: 12px;
 		color: var(--faint);
 	}
 	.rel {
@@ -321,27 +360,19 @@
 	}
 	.val {
 		font-family: var(--font-mono);
-		font-size: 13px;
+		font-size: 12.5px;
 	}
 	.empty {
 		margin: 0;
-		padding: 20px 24px;
+		padding: 16px;
 		color: var(--muted);
-	}
-	.sig {
-		margin-top: 20px;
 	}
 	.sigtext {
 		margin: 0;
-		padding: 16px 24px 20px;
+		padding: 12px 16px 14px;
 		font-family: var(--font-mono);
-		font-size: 13px;
+		font-size: 12.5px;
 		word-break: break-all;
 		color: var(--syn-key);
-	}
-	@media (max-width: 1100px) {
-		.io {
-			grid-template-columns: 1fr;
-		}
 	}
 </style>

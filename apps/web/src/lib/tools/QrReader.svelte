@@ -2,7 +2,10 @@
 	import Dropdown from '#lib/components/Dropdown.svelte';
 	import { onMount } from 'svelte';
 	import jsQR from 'jsqr';
+	import { encode } from 'uqr';
+	import CanvasWorkspace from '#lib/components/CanvasWorkspace.svelte';
 	import CopyButton from '#lib/components/CopyButton.svelte';
+	import { canvasFile } from '#lib/image/sample.js';
 	import Segmented from '#lib/components/Segmented.svelte';
 
 	type Source = 'camera' | 'image';
@@ -29,8 +32,7 @@
 	}
 
 	let preview = $state('');
-	let dragging = $state(false);
-	let fileInput: HTMLInputElement | undefined = $state();
+	let fileName = $state('');
 
 	async function readImage(file: File | undefined) {
 		if (!file) return;
@@ -39,8 +41,10 @@
 			error = `“${file.name}” isn’t an image.`;
 			return;
 		}
+		source = 'image';
 		if (preview) URL.revokeObjectURL(preview);
 		preview = URL.createObjectURL(file);
+		fileName = file.name;
 		try {
 			const bmp = await createImageBitmap(file);
 			const code = decode(bmp, bmp.width, bmp.height);
@@ -53,16 +57,20 @@
 		} catch {
 			error = 'This browser couldn’t open that image.';
 		}
-		if (fileInput) fileInput.value = '';
 	}
 
-	function onpaste(e: ClipboardEvent) {
-		const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
-		if (file) {
-			e.preventDefault();
-			source = 'image';
-			readImage(file);
-		}
+	// A code for a made-up link, drawn the way a screenshot of one would look.
+	async function sample() {
+		const qr = encode('https://example.com/menu?table=12', { ecc: 'M', border: 4 });
+		const m = 12;
+		const c = document.createElement('canvas');
+		c.width = c.height = qr.size * m;
+		const x = c.getContext('2d')!;
+		x.fillStyle = '#ffffff';
+		x.fillRect(0, 0, c.width, c.height);
+		x.fillStyle = '#111111';
+		qr.data.forEach((row, r) => row.forEach((on, col) => on && x.fillRect(col * m, r * m, m, m)));
+		readImage(await canvasFile(c, 'qr-sample.png'));
 	}
 
 	let video: HTMLVideoElement | undefined = $state();
@@ -166,47 +174,62 @@
 		if (/^otpauth:\/\//i.test(t)) return { kind: 'Two-factor setup (OTP)', fields: [], secret: true };
 		return t ? { kind: 'Text', fields: [] } : null;
 	});
+
+	const loaded = $derived(source === 'camera' || !!preview);
+
+	let stageWidth = $state(0);
+	let stageHeight = $state(0);
 </script>
 
-<svelte:window {onpaste} />
-
-<div class="toolbar">
-	<Segmented
-		label="Source"
-		bind:value={source}
-		options={[
-			{ value: 'image', label: 'Upload or paste' },
-			{ value: 'camera', label: 'Camera' }
-		]}
-	/>
-</div>
-
-<div class="layout">
-	<section class="card" aria-label="Input">
-		{#if source === 'image'}
-			<button
-				type="button"
-				class="drop"
-				class:dragging
-				onclick={() => fileInput?.click()}
-				ondragover={(e) => (e.preventDefault(), (dragging = true))}
-				ondragleave={() => (dragging = false)}
-				ondrop={(e) => (e.preventDefault(), (dragging = false), readImage(e.dataTransfer?.files[0]))}
-			>
-				{#if preview}
-					<img src={preview} alt="What you uploaded, for checking" />
-				{:else}
-					<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V4M6.5 7.5 10 4l3.5 3.5M3.5 13v3h13v-3" /></svg>
-					<strong>Choose an image, drop one here, or paste</strong>
-					<span>PNG, JPEG, WebP, a screenshot… <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>V</kbd> works anywhere on the page.</span>
-				{/if}
-			</button>
-			<input bind:this={fileInput} type="file" accept="image/*" hidden onchange={(e) => readImage(e.currentTarget.files?.[0])} />
-			{#if preview}
-				<div class="under"><button type="button" class="btn" onclick={() => fileInput?.click()}>Choose another image</button></div>
+<CanvasWorkspace
+	id="qrr"
+	name="QR code reader"
+	accept="image/*"
+	{loaded}
+	{error}
+	optionsAlways
+	onfiles={(files) => readImage(files[0])}
+	onsample={sample}
+	openTitle="Open an image with a QR code (Ctrl+O)"
+	emptyTitle="Choose an image with a QR code, drop it here, or paste a screenshot"
+	emptyHint="PNG, JPEG, WebP… Read in this tab and never uploaded. Or switch to Camera."
+	sideWidth={380}
+	bind:stageWidth
+	bind:stageHeight
+>
+	{#snippet actions()}
+		{#if source === 'camera'}
+			{#if running}
+				<button type="button" class="ws-mb" onclick={stop}>Stop camera</button>
+			{:else}
+				<button type="button" class="ws-mb" onclick={start}>Start camera</button>
 			{/if}
+		{/if}
+	{/snippet}
+
+	{#snippet options()}
+		{#if source === 'camera'}
+			{#if cameras.length > 1}
+				<Dropdown label="Camera" bind:value={cameraId} onchange={() => start()} options={cameras.map((c, i) => ({ value: c.deviceId, label: c.label || `Camera ${i + 1}` }))} />
+			{/if}
+			<label class="switch"><input type="checkbox" bind:checked={keepScanning} /> Keep scanning</label>
+		{/if}
+		<Segmented
+			label="Source"
+			size="sm"
+			bind:value={source}
+			options={[
+				{ value: 'image', label: 'Image' },
+				{ value: 'camera', label: 'Camera' }
+			]}
+		/>
+	{/snippet}
+
+	{#snippet stage()}
+		{#if source === 'image'}
+			<img class="photo" src={preview} alt="What you opened, for checking" style:max-width="{stageWidth}px" style:max-height="{stageHeight}px" />
 		{:else}
-			<div class="cam">
+			<div class="cam" style:max-width="{stageWidth}px" style:max-height="{stageHeight}px">
 				<!-- svelte-ignore a11y_media_has_caption -->
 				<video bind:this={video} playsinline muted class:on={running}></video>
 				{#if running}
@@ -218,56 +241,51 @@
 					</div>
 				{/if}
 			</div>
-			<div class="under">
-				{#if running}<button type="button" class="btn" onclick={stop}>Stop</button>{/if}
-				{#if cameras.length > 1}
-					<Dropdown
-						label="Camera"
-						align="start"
-						bind:value={cameraId}
-						onchange={() => start()}
-						options={cameras.map((c, i) => ({ value: c.deviceId, label: c.label || `Camera ${i + 1}` }))}
-					/>
-				{/if}
-				<label class="switch"><input type="checkbox" bind:checked={keepScanning} /> Keep scanning after a code is found</label>
-			</div>
 		{/if}
-	</section>
+	{/snippet}
 
-	<section class="card" aria-labelledby="qrr-result" aria-live="polite">
-		<div class="card-head">
-			<h2 class="card-title" id="qrr-result">Result</h2>
-			{#if parsed}<span class="hint">{parsed.kind}{result ? `, QR version ${result.version}` : ''}</span>{/if}
-			<div class="card-actions"><CopyButton value={result?.text ?? ''} label="Copy result" /></div>
-		</div>
-		<div class="card-body">
-			{#if error}
-				<p class="notice is-error" role="alert">{error}</p>
-			{/if}
+	{#snippet side()}
+		<section class="side-section" aria-labelledby="qrr-result" aria-live="polite">
+			<div class="sec-head">
+				<h2 id="qrr-result">Result</h2>
+				{#if result}<CopyButton value={result.text} label="Copy" compact />{/if}
+			</div>
 			{#if result && parsed}
+				<p class="kind">{parsed.kind}<span> · QR version {result.version}</span></p>
 				<pre class="raw">{result.text}</pre>
 				{#if parsed.fields.length}
 					<dl>
-						{#each parsed.fields as [k, v] (k)}<div><dt>{k}</dt><dd>{v}</dd></div>{/each}
+						{#each parsed.fields as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
 					</dl>
 				{/if}
 				{#if 'href' in parsed && parsed.href}
-					<p class="link">
-						<a class="btn" href={parsed.href} target="_blank" rel="noopener noreferrer">Open link</a>
-						<span>Check the address first: QR codes are a common way to hide a phishing link.</span>
-					</p>
+					<div class="link">
+						<a class="btn" href={parsed.href} target="_blank" rel="noopener noreferrer">Open link ↗</a>
+						<p>Check the address first: QR codes are a common way to hide a phishing link.</p>
+					</div>
 				{/if}
 				{#if 'secret' in parsed && parsed.secret}
-					<p class="link"><span>This holds a two-factor secret. Don’t share it or a screenshot of it.</span></p>
+					<p class="warn">This holds a two-factor secret. Don’t share it or a screenshot of it.</p>
 				{/if}
-			{:else if !error}
-				<p class="empty">Nothing read yet.</p>
+			{:else}
+				<p class="help">{source === 'camera' ? (running ? 'Point the camera at a QR code.' : 'Start the camera, then point it at a QR code.') : 'Nothing read yet.'}</p>
 			{/if}
-		</div>
-	</section>
-</div>
+		</section>
+	{/snippet}
 
-<div class="notes">
+	{#snippet status()}
+		{#if source === 'camera'}
+			<span class="ws-file">Camera</span>
+			<span class="ws-counts"><span>{running ? 'Scanning…' : 'Stopped'}</span></span>
+		{:else if fileName}
+			<span class="ws-file">{fileName}</span>
+		{:else}
+			<span>No image open</span>
+		{/if}
+		{#if result}<span class="ws-note ok">Found: {parsed?.kind}</span>{/if}
+	{/snippet}
+
+	{#snippet notes()}
 	<p>
 		Decoding uses <a href="https://github.com/cozmo/jsQR" rel="noreferrer">jsQR</a> in this tab. Neither the image nor
 		the camera feed leaves the device. Each image is tried at a few sizes and in both light-on-dark and dark-on-light, so
@@ -277,74 +295,21 @@
 		Nothing is opened automatically, even links. A QR code can say anything, so read the address before you follow it.
 		Only QR codes are read here, not barcodes.
 	</p>
-</div>
+	{/snippet}
+</CanvasWorkspace>
 
 <style>
-	.layout {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 20px;
-		align-items: start;
-	}
-	.drop {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 8px;
-		width: 100%;
-		min-height: 340px;
-		padding: 24px;
-		border: 0;
-		background: none;
-		font: inherit;
-		color: var(--muted);
-		text-align: center;
-		cursor: pointer;
-	}
-	.drop:hover,
-	.drop.dragging {
-		background: var(--well);
-	}
-	.drop.dragging {
-		box-shadow: inset 0 0 0 2px var(--accent);
-	}
-	.drop svg {
-		width: 36px;
-		height: 36px;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.4;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-	}
-	.drop strong {
-		color: var(--text);
-		font-weight: 600;
-	}
-	.drop span {
-		font-size: 13.5px;
-		max-width: 340px;
-	}
-	.drop img {
-		max-width: 100%;
-		max-height: 420px;
-		border-radius: var(--radius-sm);
+	.photo {
+		display: block;
 		object-fit: contain;
-	}
-	.under {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 10px 16px;
-		padding: 14px 20px;
-		border-top: 1px solid var(--line);
+		box-shadow: 0 8px 30px -12px rgb(0 0 0 / 0.35);
 	}
 	.cam {
 		position: relative;
+		width: 720px;
 		aspect-ratio: 4 / 3;
 		background: #111;
-		border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+		border-radius: var(--radius-lg);
 		overflow: hidden;
 	}
 	video {
@@ -380,34 +345,50 @@
 		max-width: 320px;
 		margin: 0;
 	}
-	h2 {
+	.sec-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		min-height: 24px;
+	}
+	.sec-head h2 {
 		margin: 0;
+		font-size: 12.5px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.kind {
+		margin: 0;
+		font-size: 14px;
+		font-weight: 600;
+	}
+	.kind span {
+		font-weight: 400;
+		color: var(--faint);
 	}
 	.raw {
 		margin: 0;
-		padding: 14px 16px;
+		padding: 12px 14px;
 		border-radius: var(--radius-sm);
 		background: var(--well);
 		box-shadow: inset 0 0 0 1px var(--line);
 		font-family: var(--font-mono);
-		font-size: 14px;
+		font-size: 13px;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
-		max-height: 300px;
+		max-height: 260px;
 		overflow-y: auto;
 	}
 	dl {
-		margin: 18px 0 0;
 		display: grid;
-		gap: 10px;
-	}
-	dl div {
-		display: grid;
-		grid-template-columns: 110px minmax(0, 1fr);
-		gap: 12px;
+		grid-template-columns: 84px minmax(0, 1fr);
+		gap: 8px 12px;
+		margin: 0;
+		font-size: 13px;
 	}
 	dt {
-		font-size: 13px;
 		color: var(--faint);
 	}
 	dd {
@@ -416,21 +397,26 @@
 	}
 	.link {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 10px 14px;
-		margin: 18px 0 0;
-		font-size: 13.5px;
-		color: var(--muted);
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 8px;
 	}
-	.empty {
-		margin: 30px 0;
-		text-align: center;
+	.link p,
+	.help {
+		margin: 0;
+		font-size: 12.5px;
+		line-height: 1.5;
 		color: var(--faint);
 	}
-	@media (max-width: 1000px) {
-		.layout {
-			grid-template-columns: 1fr;
-		}
+	.warn {
+		margin: 0;
+		font-size: 13px;
+		color: var(--danger);
+	}
+	.ok {
+		color: var(--success);
+	}
+	.switch {
+		font-size: 13.5px;
 	}
 </style>

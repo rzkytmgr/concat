@@ -140,18 +140,117 @@ export function guessAlign(rows: string[][]): Align[] {
 	});
 }
 
+// Offset of the first character that breaks strict JSON, or undefined when the text parses.
+// JSON.parse only sometimes says where it failed (V8 leaves the position out for some
+// errors, such as a trailing comma), so this small scanner finds the spot itself.
+export function locateJsonError(text: string): number | undefined {
+	let i = 0;
+	class Stop extends Error {}
+	const fail = (): never => {
+		throw new Stop();
+	};
+	const ws = () => {
+		while (i < text.length && ' \t\n\r'.includes(text[i])) i++;
+	};
+	const lit = (word: string) => {
+		for (const ch of word) {
+			if (text[i] !== ch) fail();
+			i++;
+		}
+	};
+	const str = () => {
+		i++; // opening quote
+		while (i < text.length) {
+			const ch = text[i];
+			if (ch === '"') {
+				i++;
+				return;
+			}
+			if (ch < ' ') fail();
+			if (ch === '\\') {
+				i++;
+				const esc = text[i];
+				if (esc === 'u') {
+					for (let k = 1; k <= 4; k++) if (!/[0-9a-fA-F]/.test(text[i + k] ?? '')) ((i += k), fail());
+					i += 5;
+				} else if ('"\\/bfnrt'.includes(esc ?? 'x')) i++;
+				else fail();
+			} else i++;
+		}
+		fail();
+	};
+	const num = () => {
+		const m = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/.exec(text.slice(i));
+		if (!m) fail();
+		i += m![0].length;
+	};
+	const value = (): void => {
+		ws();
+		const ch = text[i];
+		if (ch === '{') {
+			i++;
+			ws();
+			if (text[i] === '}') return void i++;
+			for (;;) {
+				ws();
+				if (text[i] !== '"') fail();
+				str();
+				ws();
+				if (text[i] !== ':') fail();
+				i++;
+				value();
+				ws();
+				if (text[i] === ',') i++;
+				else if (text[i] === '}') return void i++;
+				else fail();
+			}
+		}
+		if (ch === '[') {
+			i++;
+			ws();
+			if (text[i] === ']') return void i++;
+			for (;;) {
+				value();
+				ws();
+				if (text[i] === ',') i++;
+				else if (text[i] === ']') return void i++;
+				else fail();
+			}
+		}
+		if (ch === '"') return str();
+		if (ch === 't') return lit('true');
+		if (ch === 'f') return lit('false');
+		if (ch === 'n') return lit('null');
+		return num();
+	};
+	try {
+		value();
+		ws();
+		return i < text.length ? i : undefined;
+	} catch (e) {
+		if (e instanceof Stop) return Math.min(i, text.length);
+		throw e;
+	}
+}
+
 export function parseJson(text: string): unknown {
 	try {
 		return JSON.parse(text);
 	} catch (e) {
 		const msg = (e as Error).message;
 		const m = /position (\d+)/.exec(msg);
-		if (!m) throw new Error(msg.replace(/^JSON\.parse: /, ''));
-		const pos = Number(m[1]);
+		const pos = m ? Number(m[1]) : locateJsonError(text);
+		if (pos === undefined) throw new Error(msg.replace(/^JSON\.parse: /, ''));
 		const before = text.slice(0, pos);
 		const line = before.split('\n').length;
 		const col = pos - before.lastIndexOf('\n');
-		const reason = msg.replace(/\s*(in JSON )?at position \d+.*$/, '').replace(/ \(line \d+ column \d+\)$/, '');
+		const reason = msg
+			.replace(/^JSON\.parse: /, '')
+			.replace(/\s*(in JSON )?at position \d+.*$/, '')
+			.replace(/ \(line \d+ column \d+\)$/, '')
+			// V8 quotes a slice of the input after the reason; the line and column say it better.
+			.replace(/, (\.\.\.)?"[\s\S]* is not valid JSON$/, '')
+			.replace(/ of the JSON data$/, '');
 		throw new Error(`${reason} at line ${line}, column ${col}.`);
 	}
 }

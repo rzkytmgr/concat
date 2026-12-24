@@ -2,11 +2,12 @@
 	import { composite, decodeDib, encodePng, formatLabel, pngSize, readIco, sniff, writeIco, type IcoEntry, type Pixels } from '@concat/core';
 	import { zipSync } from 'fflate';
 	import CopyButton from '#lib/components/CopyButton.svelte';
-	import ImageDrop from '#lib/components/ImageDrop.svelte';
+	import CanvasWorkspace from '#lib/components/CanvasWorkspace.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
 	import { download } from '#lib/download.js';
 	import { encodeImage, formatBytes, readFile, resizeImage, baseName } from '#lib/image/client.js';
 	import { loadSource } from '#lib/image/source.js';
+	import { canvasFile } from '#lib/image/sample.js';
 	import type { Decoded } from '#lib/image/types.js';
 
 	let mode = $state<'make' | 'open'>('make');
@@ -22,6 +23,7 @@
 	let busy = $state(false);
 
 	async function openSource(files: File[]) {
+		if (!files[0]) return;
 		error = '';
 		try {
 			const bytes = await readFile(files[0]);
@@ -78,6 +80,7 @@
 	let entries = $state<{ e: IcoEntry; png: Uint8Array<ArrayBuffer>; url: string }[]>([]);
 
 	async function openIco(files: File[]) {
+		if (!files[0]) return;
 		error = '';
 		try {
 			const bytes = await readFile(files[0]);
@@ -100,75 +103,104 @@
 		entries.forEach((x, i) => (files[entryName(x, i)] = x.png));
 		download(`${baseName(icoName)}-png.zip`, new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' }));
 	}
+
+	// A simple 512 px app icon, so the tool can be tried without a file at hand.
+	async function sample() {
+		const c = document.createElement('canvas');
+		c.width = c.height = 512;
+		const x = c.getContext('2d')!;
+		x.fillStyle = '#1d1d1f';
+		x.beginPath();
+		x.roundRect(32, 32, 448, 448, 104);
+		x.fill();
+		x.fillStyle = '#f6b35c';
+		x.beginPath();
+		x.arc(256, 220, 92, 0, Math.PI * 2);
+		x.fill();
+		x.fillStyle = '#9cc4e4';
+		x.fillRect(120, 340, 272, 36);
+		openSource([await canvasFile(c, 'app-icon.png')]);
+	}
+
+	function save() {
+		if (mode === 'make') {
+			if (ico) download('favicon.ico', new Blob([ico], { type: 'image/x-icon' }));
+		} else if (entries.length) zipEntries();
+	}
+	const loaded = $derived(mode === 'make' ? !!src : entries.length > 0);
 </script>
 
-<div class="toolbar">
-	<Segmented label="Mode" bind:value={mode} options={[{ value: 'make', label: 'Make an .ico' }, { value: 'open', label: 'Open an .ico' }]} />
-</div>
-{#if error}<p class="notice is-error" role="alert">{error}</p>{/if}
-
-{#if mode === 'make'}
-	<div class="layout">
-		<section class="card" aria-labelledby="fi-src">
-			<div class="card-head"><h2 class="card-title" id="fi-src">Source</h2></div>
-			<div class="card-body stack">
-				<ImageDrop onfiles={openSource} compact={!!src} title={src ? `${srcFile?.name} · ${formatLabel[src.format]} · ${src.width} × ${src.height} · choose another` : 'Choose a square image, ideally 256 px or larger'} />
-				<fieldset>
-					<legend class="field-label">Sizes inside the .ico</legend>
-					<div class="sizes">
-						{#each allSizes as s (s)}
-							<label class="size"><input type="checkbox" bind:group={sizes} value={s} /> {s}</label>
-						{/each}
-					</div>
-					<span class="field-help">16, 32 and 48 cover browser tabs and Windows; 256 is used for large icons.</span>
-				</fieldset>
-				{#if src && src.width !== src.height}
-					<div class="field">
-						<span class="field-label">The image isn’t square</span>
-						<Segmented label="Make it square by" size="sm" bind:value={fit} options={[{ value: 'pad', label: 'Adding transparent space' }, { value: 'crop', label: 'Cutting the edges' }]} />
-					</div>
-				{/if}
-			</div>
-		</section>
-
-		<section class="card" aria-labelledby="fi-out">
-			<div class="card-head">
-				<h2 class="card-title" id="fi-out">favicon.ico</h2>
-				{#if ico}<span class="hint">{made.length} sizes · {formatBytes(ico.length)}</span>{/if}
-				<div class="card-actions">
-					<button type="button" class="btn primary" disabled={!ico || busy} onclick={() => ico && download('favicon.ico', new Blob([ico], { type: 'image/x-icon' }))}>Download .ico</button>
+{#snippet makeSide()}
+	{#if src}
+		<section class="side-section" aria-labelledby="fi-src">
+			<h2 id="fi-src">Source</h2>
+			<p class="help src">{srcFile?.name} · {formatLabel[src.format]} · {src.width} × {src.height}</p>
+			{#if src.width !== src.height}
+				<div class="side-field">
+					<span>The image isn’t square. Make it square by</span>
+					<Segmented label="Make it square by" size="sm" bind:value={fit} options={[{ value: 'pad', label: 'Adding space' }, { value: 'crop', label: 'Cutting edges' }]} />
 				</div>
-			</div>
-			<div class="card-body">
-				{#if made.length}
-					<div class="previews">
-						{#each made as m (m.size)}
-							<figure>
-								<div class="px" style:width="{Math.max(m.size, 32)}px" style:height="{Math.max(m.size, 32)}px"><img src={m.url} alt="{m.size} pixel icon" width={m.size} height={m.size} /></div>
-								<figcaption>{m.size}×{m.size}<br /><button type="button" class="link" onclick={() => download(`favicon-${m.size}.png`, new Blob([m.png], { type: 'image/png' }))}>PNG</button>{m.asIs ? ' · as is' : ''}</figcaption>
-							</figure>
-						{/each}
-					</div>
-					<div class="snippet">
-						<code>{snippet}</code>
-						<CopyButton value={snippet} label="Copy" />
-					</div>
-				{:else}
-					<p class="empty">{busy ? 'Making icons…' : 'Choose an image and at least one size.'}</p>
-				{/if}
-			</div>
+			{/if}
+			{#if Math.min(src.width, src.height) < 256}<p class="help warn">Smaller than 256 px: the large sizes will look soft.</p>{/if}
 		</section>
-	</div>
-{:else}
-	<ImageDrop onfiles={openIco} accept=".ico,image/x-icon,image/vnd.microsoft.icon" compact={entries.length > 0} title={entries.length ? 'Open another .ico' : 'Choose an .ico file, or drop it here'} />
-	{#if entries.length}
-		<section class="card list" aria-labelledby="fi-entries">
-			<div class="card-head">
-				<h2 class="card-title" id="fi-entries">{icoName}</h2>
-				<span class="hint">{entries.length} {entries.length === 1 ? 'image' : 'images'}</span>
-				<div class="card-actions"><button type="button" class="btn quiet" onclick={zipEntries}>Download all as PNG (.zip)</button></div>
-			</div>
-			<ul>
+	{/if}
+	<section class="side-section" aria-labelledby="fi-sizes">
+		<h2 id="fi-sizes">Sizes inside the .ico</h2>
+		<div class="sizes">
+			{#each allSizes as sz (sz)}
+				<label class="size"><input type="checkbox" bind:group={sizes} value={sz} /> {sz}</label>
+			{/each}
+		</div>
+		<p class="help">16, 32 and 48 cover browser tabs and Windows; 256 is used for large icons.</p>
+	</section>
+	<section class="side-section" aria-labelledby="fi-html">
+		<h2 id="fi-html">HTML</h2>
+		<div class="snippet">
+			<code>{snippet}</code>
+			<CopyButton value={snippet} label="Copy" compact />
+		</div>
+		<p class="help">Put favicon.ico at the root of your site and this line in the page’s head.</p>
+	</section>
+{/snippet}
+
+<CanvasWorkspace
+	id="favicon"
+	name="Favicon generator"
+	accept={mode === 'make' ? 'image/*,.heic,.heif,.avif,.ico,.bmp' : '.ico,image/x-icon,image/vnd.microsoft.icon'}
+	{loaded}
+	{error}
+	optionsAlways
+	onfiles={mode === 'make' ? openSource : openIco}
+	onsample={mode === 'make' ? sample : undefined}
+	onsave={save}
+	saveDisabled={mode === 'make' ? !ico || busy : !entries.length}
+	saveTitle={mode === 'make' ? 'Download favicon.ico (Ctrl+S)' : 'Download every image inside as PNG (.zip)'}
+	openTitle={mode === 'make' ? 'Open the source image (Ctrl+O)' : 'Open an .ico file (Ctrl+O)'}
+	emptyTitle={mode === 'make' ? 'Choose a square image, ideally 256 px or larger' : 'Choose an .ico file, or drop it here'}
+	emptyHint={mode === 'make' ? 'It is turned into favicon.ico in this tab and never uploaded.' : 'See every size inside and save them as PNG.'}
+	side={mode === 'make' ? makeSide : undefined}
+	sideWidth={320}
+>
+	{#snippet options()}
+		<Segmented label="Mode" size="sm" bind:value={mode} options={[{ value: 'make', label: 'Make an .ico' }, { value: 'open', label: 'Open an .ico' }]} />
+	{/snippet}
+
+	{#snippet stage()}
+		{#if mode === 'make'}
+			{#if made.length}
+				<div class="previews">
+					{#each made as m (m.size)}
+						<figure>
+							<div class="px" style:width="{Math.max(m.size, 32)}px" style:height="{Math.max(m.size, 32)}px"><img src={m.url} alt="{m.size} pixel icon" width={m.size} height={m.size} /></div>
+							<figcaption>{m.size}×{m.size}<br /><button type="button" class="link" onclick={() => download(`favicon-${m.size}.png`, new Blob([m.png], { type: 'image/png' }))}>PNG</button>{m.asIs ? ' · as is' : ''}</figcaption>
+						</figure>
+					{/each}
+				</div>
+			{:else}
+				<p class="stage-msg">{busy ? 'Making icons…' : 'Pick at least one size on the right.'}</p>
+			{/if}
+		{:else}
+			<ul class="entries">
 				{#each entries as x, i (i)}
 					<li>
 						<div class="px"><img src={x.url} alt="{x.e.width} by {x.e.height} icon" style:max-width="64px" /></div>
@@ -180,11 +212,26 @@
 					</li>
 				{/each}
 			</ul>
-		</section>
-	{/if}
-{/if}
+		{/if}
+	{/snippet}
 
-<div class="notes">
+	{#snippet status()}
+		{#if mode === 'make' && src}
+			<span class="ws-file">{srcFile?.name}</span>
+			<span class="ws-counts">
+				<span>{src.width} × {src.height}</span>
+				{#if ico}<span>favicon.ico · {made.length} {made.length === 1 ? 'size' : 'sizes'} · {formatBytes(ico.length)}</span>{/if}
+			</span>
+			{#if busy}<span class="ws-note">Making icons…</span>{/if}
+		{:else if mode === 'open' && entries.length}
+			<span class="ws-file">{icoName}</span>
+			<span class="ws-counts"><span>{entries.length} {entries.length === 1 ? 'image' : 'images'} inside</span></span>
+		{:else}
+			<span>{mode === 'make' ? 'No image open' : 'No .ico open'}</span>
+		{/if}
+	{/snippet}
+
+	{#snippet notes()}
 	<p>
 		An .ico is a small container holding the same icon at several sizes; the browser or Windows picks the one that fits.
 		Each size here is scaled from your image with Lanczos and stored as PNG inside the .ico, which every browser and
@@ -195,28 +242,10 @@
 		Opening an .ico lists everything inside it. PNG entries are extracted exactly as stored. Older bitmap entries (with
 		their 1-bit transparency mask) are decoded here and written as PNG, so nothing is lost either way.
 	</p>
-</div>
+	{/snippet}
+</CanvasWorkspace>
 
 <style>
-	.layout {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 20px;
-		align-items: start;
-	}
-	.stack {
-		display: flex;
-		flex-direction: column;
-		gap: 18px;
-	}
-	fieldset {
-		margin: 0;
-		padding: 0;
-		border: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
 	.sizes {
 		display: flex;
 		flex-wrap: wrap;
@@ -226,14 +255,75 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		font-size: 14px;
+		font-size: 13.5px;
 		font-variant-numeric: tabular-nums;
 	}
 	.previews {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: flex-end;
-		gap: 18px;
+		justify-content: center;
+		gap: 28px;
+		padding: 32px;
+		border-radius: var(--radius-lg);
+		background: var(--card);
+		box-shadow: 0 8px 30px -12px rgb(0 0 0 / 0.25);
+	}
+	.stage-msg {
+		margin: 0;
+		font-size: 14px;
+		color: var(--muted);
+	}
+	.entries {
+		width: min(720px, 100%);
+		max-height: 100%;
+		margin: 0;
+		padding: 6px 0;
+		overflow: auto;
+		list-style: none;
+		border-radius: var(--radius-lg);
+		background: var(--card);
+		box-shadow: 0 8px 30px -12px rgb(0 0 0 / 0.25);
+	}
+	.entries li {
+		display: flex;
+		align-items: center;
+		gap: 16px;
+		padding: 10px 20px;
+	}
+	.entries li + li {
+		border-top: 1px solid var(--line);
+	}
+	.entries .px {
+		flex: none;
+		width: 72px;
+		height: 72px;
+	}
+	.sizes {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 8px;
+	}
+	.side-field {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		font-size: 12.5px;
+		color: var(--muted);
+	}
+	.help {
+		margin: 0;
+		font-size: 12.5px;
+		line-height: 1.5;
+		color: var(--faint);
+	}
+	.help.src {
+		font-family: var(--font-mono);
+		color: var(--text);
+		overflow-wrap: anywhere;
+	}
+	.warn {
+		color: var(--danger);
 	}
 	figure {
 		margin: 0;
@@ -266,40 +356,15 @@
 	.snippet {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		margin-top: 20px;
-		padding: 10px 12px;
+		gap: 6px;
+		padding: 8px 6px 8px 10px;
 		border-radius: var(--radius-sm);
 		background: var(--well);
 	}
 	.snippet code {
 		flex: 1;
-		font-size: 13px;
+		font-size: 12px;
 		overflow-wrap: anywhere;
-	}
-	.empty {
-		margin: 24px 0;
-		text-align: center;
-		color: var(--faint);
-	}
-	.list {
-		margin-top: 20px;
-	}
-	ul {
-		margin: 0;
-		padding: 6px 0;
-		list-style: none;
-	}
-	li {
-		display: flex;
-		align-items: center;
-		gap: 16px;
-		padding: 10px 20px;
-	}
-	li .px {
-		width: 72px;
-		height: 72px;
-		flex: none;
 	}
 	.info {
 		flex: 1;
@@ -312,10 +377,5 @@
 	.info strong {
 		font-size: 15px;
 		color: var(--text);
-	}
-	@media (max-width: 1000px) {
-		.layout {
-			grid-template-columns: 1fr;
-		}
 	}
 </style>

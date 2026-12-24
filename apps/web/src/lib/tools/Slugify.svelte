@@ -15,31 +15,28 @@
 	};
 </script>
 
-<TextTransform id="slug" {transform} outputLabel="Slug" monoOutput placeholder="e.g. 10 Tips for Crème Brûlée & More!">
-	{#snippet options()}
-		<div class="fields">
-			<div class="field">
-				<span class="field-label">Separator</span>
-				<Dropdown
-					label="Separator"
-					align="start"
-					bind:value={separator}
-					options={[
-						{ value: '-', label: 'Hyphen', note: 'my-page-title' },
-						{ value: '_', label: 'Underscore', note: 'my_page_title' },
-						{ value: '.', label: 'Dot', note: 'my.page.title' },
-						{ value: '', label: 'None', note: 'mypagetitle' }
-					]}
-				/>
-			</div>
-			<div class="field">
-				<label class="field-label" for="slug-max">Max length</label>
-				<input id="slug-max" class="input max" type="number" min="0" bind:value={maxLength} placeholder="No limit" />
-			</div>
-			<label class="switch"><input type="checkbox" bind:checked={lowercase} /> Lowercase</label>
-			<label class="switch"><input type="checkbox" bind:checked={asciiOnly} /> ASCII only</label>
-			<label class="switch"><input type="checkbox" bind:checked={perLine} /> One slug per line</label>
-		</div>
+<TextTransform id="slug" name="Slugify" {transform} outputLabel="Slug" placeholder="e.g. 10 Tips for Crème Brûlée & More!" sample={'10 Tips for Crème Brûlée & More!\nStraße nach Øresund — 2026 edition'} okLabel="Slugified" saveName={(base) => `${base}.slugs.txt`}>
+	{#snippet toolbar()}
+		<span class="ws-field">
+			Separator
+			<Dropdown
+				label="Separator"
+				bind:value={separator}
+				options={[
+					{ value: '-', label: 'Hyphen', note: 'my-page-title' },
+					{ value: '_', label: 'Underscore', note: 'my_page_title' },
+					{ value: '.', label: 'Dot', note: 'my.page.title' },
+					{ value: '', label: 'None', note: 'mypagetitle' }
+				]}
+			/>
+		</span>
+		<label class="ws-field">
+			Max length
+			<input id="slug-max" class="ws-input max" type="number" min="0" bind:value={maxLength} placeholder="No limit" />
+		</label>
+		<label class="switch"><input type="checkbox" bind:checked={lowercase} /> Lowercase</label>
+		<label class="switch"><input type="checkbox" bind:checked={asciiOnly} /> ASCII only</label>
+		<label class="switch"><input type="checkbox" bind:checked={perLine} /> One slug per line</label>
 	{/snippet}
 	{#snippet footer()}
 		<p>
@@ -52,9 +49,6 @@
 
 <style>
 	.max {
-		width: 120px;
-	}
-	.switch {
-		height: 40px;
+		width: 96px;
 	}
 </style>

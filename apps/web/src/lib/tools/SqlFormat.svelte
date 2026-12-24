@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { format, type SqlLanguage, type KeywordCase } from 'sql-formatter';
-	import TextTransform from '#lib/components/TextTransform.svelte';
+	import Workspace from '#lib/components/Workspace.svelte';
 	import Dropdown from '#lib/components/Dropdown.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
 
@@ -27,6 +27,9 @@
 		{ value: 'n1ql', label: 'Couchbase N1QL' }
 	];
 
+	const SAMPLE =
+		"select u.id, u.name, count(o.id) as orders from users u left join orders o on o.user_id = u.id where u.active = true and o.created_at >= '2026-01-01' group by u.id, u.name having count(o.id) > 2 order by orders desc limit 10; update users set last_seen = now() where id = 42;";
+
 	const transform = (input: string) => {
 		try {
 			return format(input, {
@@ -44,50 +47,51 @@
 	};
 </script>
 
-<TextTransform
+<Workspace
 	id="sql"
+	name="SQL formatter"
 	{transform}
-	inputLabel="SQL"
-	outputLabel="Formatted"
-	monoOutput
 	inputLang="sql"
 	outputLang="sql"
-	placeholder={"select u.id, u.name, count(o.id) as orders from users u left join orders o on o.user_id = u.id where u.active = true group by u.id, u.name order by orders desc limit 10;"}
+	inputLabel="SQL"
+	outputLabel="Formatted"
+	accept=".sql,text/plain,application/sql"
+	ext="sql"
+	mime="application/sql"
+	sample={SAMPLE}
+	okLabel="Formatted"
+	errorLabel="Could not format"
+	placeholder="Paste SQL here, drop a .sql file, or press Ctrl+O to open one"
+	outputPlaceholder="The formatted SQL appears here as you type"
 >
 	{#snippet options()}
-		<div class="fields">
-			<div class="field">
-				<label class="field-label" for="sql-dialect">Dialect</label>
-				<Dropdown id="sql-dialect" label="Dialect" variant="field" bind:value={language} options={DIALECTS} />
-			</div>
-			<div class="field">
-				<span class="field-label">Keywords</span>
-				<Segmented
-					label="Keywords"
-					bind:value={keywordCase}
-					options={[
-						{ value: 'upper', label: 'UPPER' },
-						{ value: 'lower', label: 'lower' },
-						{ value: 'preserve', label: 'As typed' }
-					]}
-				/>
-			</div>
-			<div class="field">
-				<span class="field-label">Indent</span>
-				<Segmented
-					label="Indent"
-					bind:value={indent}
-					options={[
-						{ value: '2', label: '2 spaces' },
-						{ value: '4', label: '4 spaces' },
-						{ value: 'tab', label: 'Tab' }
-					]}
-				/>
-			</div>
-			<label class="switch dense"><input type="checkbox" bind:checked={dense} /> One blank line between queries</label>
-		</div>
+		<span class="opt-label" aria-hidden="true">Dialect</span>
+		<Dropdown label="Dialect" bind:value={language} options={DIALECTS} />
+		<span class="opt-label" aria-hidden="true">Keywords</span>
+		<Segmented
+			label="Keywords"
+			size="sm"
+			bind:value={keywordCase}
+			options={[
+				{ value: 'upper', label: 'UPPER' },
+				{ value: 'lower', label: 'lower' },
+				{ value: 'preserve', label: 'As typed' }
+			]}
+		/>
+		<span class="opt-label" aria-hidden="true">Indent</span>
+		<Segmented
+			label="Indent"
+			size="sm"
+			bind:value={indent}
+			options={[
+				{ value: '2', label: '2' },
+				{ value: '4', label: '4' },
+				{ value: 'tab', label: 'Tab' }
+			]}
+		/>
+		<label class="switch" title="One blank line between queries instead of two"><input type="checkbox" bind:checked={dense} /> Compact</label>
 	{/snippet}
-	{#snippet footer()}
+	{#snippet notes()}
 		<p>
 			Formatting only changes whitespace and, if you ask, the case of keywords. Table names, strings and comments are left as
 			they are. Pick the dialect you use: each one knows its own quoting (backticks in MySQL, brackets in SQL Server),
@@ -99,13 +103,4 @@
 			dialect-specific keyword and switching the dialect fixes it.
 		</p>
 	{/snippet}
-</TextTransform>
-
-<style>
-	.fields {
-		align-items: flex-end;
-	}
-	.dense {
-		padding-bottom: 8px;
-	}
-</style>
+</Workspace>

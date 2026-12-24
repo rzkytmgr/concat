@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import FileDrop, { type PickedFile } from '#lib/components/FileDrop.svelte';
+	import CanvasWorkspace from '#lib/components/CanvasWorkspace.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
 	import { download } from '#lib/download.js';
 	import { formatBytes } from '#lib/image/client.js';
+	import { sampleCanvas } from '#lib/image/sample.js';
 
 	type Rect = { x: number; y: number; w: number; h: number };
 	type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
@@ -18,7 +19,8 @@
 	let rect = $state<Rect>({ x: 0, y: 0, w: 0, h: 0 });
 	let format = $state<'image/png' | 'image/jpeg' | 'image/webp'>('image/png');
 	let quality = $state(90);
-	let boxWidth = $state(0);
+	let stageWidth = $state(0);
+	let stageHeight = $state(0);
 	let preview = $state('');
 	let saving = $state(false);
 	let source: HTMLCanvasElement | null = null;
@@ -38,27 +40,39 @@
 	const W = $derived(bitmap ? (rotation % 180 ? bitmap.height : bitmap.width) : 0);
 	const H = $derived(bitmap ? (rotation % 180 ? bitmap.width : bitmap.height) : 0);
 	const ratio = $derived(aspect === 'orig' ? W / H : (RATIOS.find((r) => r.value === aspect)?.r ?? null));
-	const scale = $derived(W && boxWidth ? Math.min(1, boxWidth / W, 560 / H) : 1);
+	// The image fits the stage; it is never shown larger than its real size.
+	const scale = $derived(W && H && stageWidth && stageHeight ? Math.min(1, stageWidth / W, stageHeight / H) : 1);
 
-	async function open(files: PickedFile[]) {
-		const f = files[0]?.file;
+	function use(bmp: ImageBitmap, fileName: string, type: string) {
+		bitmap?.close();
+		bitmap = bmp;
+		name = fileName.replace(/\.[^.]+$/, '') || 'image';
+		rotation = 0;
+		flipH = false;
+		flipV = false;
+		lastSize = 0;
+		if (type === 'image/jpeg') format = 'image/jpeg';
+		else if (type === 'image/webp') format = 'image/webp';
+		else format = 'image/png';
+	}
+
+	async function open(files: File[]) {
+		const f = files[0];
 		if (!f) return;
 		error = '';
 		try {
-			const bmp = await createImageBitmap(f);
-			bitmap?.close();
-			bitmap = bmp;
-			name = f.name.replace(/\.[^.]+$/, '') || 'image';
-			rotation = 0;
-			flipH = false;
-			flipV = false;
-			if (f.type === 'image/jpeg') format = 'image/jpeg';
-			else if (f.type === 'image/webp') format = 'image/webp';
-			else format = 'image/png';
+			use(await createImageBitmap(f), f.name, f.type);
 		} catch {
 			error = 'This file couldn’t be opened as an image. Try PNG, JPEG, WebP, GIF, AVIF or BMP.';
 		}
 	}
+
+	async function sample() {
+		error = '';
+		use(await createImageBitmap(sampleCanvas()), 'landscape.png', 'image/png');
+	}
+
+	const ext = $derived(format === 'image/png' ? 'png' : format === 'image/jpeg' ? 'jpg' : 'webp');
 
 	$effect(() => {
 		if (!bitmap) return;
@@ -216,29 +230,42 @@
 	const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 </script>
 
-<FileDrop accept="image/*" onfiles={open} compact={!!bitmap} title={bitmap ? 'Open another image' : 'Choose an image, drop it here, or paste'} hint="The image is cropped in this tab and never uploaded." />
+<CanvasWorkspace
+	id="crop"
+	accept="image/*"
+	name="Crop image"
+	loaded={!!bitmap}
+	{error}
+	onfiles={open}
+	onsample={sample}
+	onsave={save}
+	saveDisabled={saving}
+	saveTitle="Download the cropped image (Ctrl+S)"
+	emptyTitle="Choose an image, drop it here, or paste one"
+	emptyHint="It is cropped in this tab and never uploaded."
+	bind:stageWidth
+	bind:stageHeight
+>
+	{#snippet actions()}
+		<button type="button" class="ws-mb" onclick={() => (rotation = (rotation + 270) % 360)} title="Rotate left">
+			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 7.5a5 5 0 1 1 1.4 3.6M3.5 3.5v4h4" /></svg>
+			<span class="sr">Rotate left</span>
+		</button>
+		<button type="button" class="ws-mb" onclick={() => (rotation = (rotation + 90) % 360)} title="Rotate right">
+			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 7.5a5 5 0 1 0-1.4 3.6M12.5 3.5v4h-4" /></svg>
+			<span class="sr">Rotate right</span>
+		</button>
+		<button type="button" class="ws-mb" class:on={flipH} onclick={() => (flipH = !flipH)} aria-pressed={flipH} title="Flip horizontally">Flip ↔</button>
+		<button type="button" class="ws-mb" class:on={flipV} onclick={() => (flipV = !flipV)} aria-pressed={flipV} title="Flip vertically">Flip ↕</button>
+		<button type="button" class="ws-mb" onclick={() => fit(ratio)} title="Put the frame back over the whole image">Reset</button>
+	{/snippet}
 
-{#if error}
-	<p class="notice is-error top" role="alert">{error}</p>
-{/if}
-
-{#if bitmap}
-	<div class="toolbar-row">
+	{#snippet options()}
+		<span class="opt-label" aria-hidden="true">Aspect</span>
 		<Segmented label="Aspect ratio" size="sm" bind:value={aspect} options={RATIOS.map((r) => ({ value: r.value, label: r.label }))} />
-		<div class="tbtns">
-			<button type="button" class="btn quiet" onclick={() => (rotation = (rotation + 270) % 360)} title="Rotate left" aria-label="Rotate left">
-				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 7.5a5 5 0 1 1 1.4 3.6M3.5 3.5v4h4" /></svg>
-			</button>
-			<button type="button" class="btn quiet" onclick={() => (rotation = (rotation + 90) % 360)} title="Rotate right" aria-label="Rotate right">
-				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 7.5a5 5 0 1 0-1.4 3.6M12.5 3.5v4h-4" /></svg>
-			</button>
-			<button type="button" class="btn quiet" class:on={flipH} onclick={() => (flipH = !flipH)} aria-pressed={flipH}>Flip ↔</button>
-			<button type="button" class="btn quiet" class:on={flipV} onclick={() => (flipV = !flipV)} aria-pressed={flipV}>Flip ↕</button>
-			<button type="button" class="btn quiet" onclick={() => fit(ratio)}>Reset crop</button>
-		</div>
-	</div>
+	{/snippet}
 
-	<div class="stage" bind:clientWidth={boxWidth}>
+	{#snippet stage()}
 		{#if preview}
 			<div class="canvas" style:width="{W * scale}px" style:height="{H * scale}px">
 				<img src={preview} alt="" draggable="false" />
@@ -265,48 +292,61 @@
 				</div>
 			</div>
 		{/if}
-	</div>
+	{/snippet}
 
-	<section class="card out">
-		<div class="body">
+	{#snippet side()}
+		<section class="side-section">
+			<h2>Crop area</h2>
 			<div class="nums">
 				{#each [['x', 'X'], ['y', 'Y'], ['w', 'Width'], ['h', 'Height']] as [k, label] (k)}
-					<div class="field">
-						<label class="field-label" for="crop-{k}">{label}</label>
-						<input id="crop-{k}" class="input num" type="number" min="0" value={rect[k as keyof Rect]} onchange={(e) => setField(k as keyof Rect, Number(e.currentTarget.value))} />
-					</div>
+					<label class="num-field">
+						<span>{label}</span>
+						<input id="crop-{k}" type="number" min="0" value={rect[k as keyof Rect]} onchange={(e) => setField(k as keyof Rect, Number(e.currentTarget.value))} />
+					</label>
 				{/each}
 			</div>
-			<div class="save">
-				<div class="field">
-					<span class="field-label">Save as</span>
-					<Segmented
-						label="Save as"
-						bind:value={format}
-						options={[
-							{ value: 'image/png', label: 'PNG' },
-							{ value: 'image/jpeg', label: 'JPEG' },
-							{ value: 'image/webp', label: 'WebP' }
-						]}
-					/>
-				</div>
-				{#if format !== 'image/png'}
-					<div class="field q">
-						<label class="field-label" for="crop-q">Quality <span class="val">{quality}</span></label>
-						<input id="crop-q" type="range" min="40" max="100" bind:value={quality} />
-					</div>
-				{/if}
-				<button type="button" class="btn primary" onclick={save} disabled={saving}>
-					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
-					Download {rect.w} × {rect.h}
-				</button>
-				{#if lastSize}<span class="hint">Last file: {formatBytes(lastSize)}</span>{/if}
-			</div>
-		</div>
-	</section>
-{/if}
+			<p class="hint">Pixels of the full-size image. Arrow keys move the frame, Shift moves it by 10.</p>
+		</section>
+		<section class="side-section">
+			<h2>Save as</h2>
+			<Segmented
+				label="Save as"
+				size="sm"
+				bind:value={format}
+				options={[
+					{ value: 'image/png', label: 'PNG' },
+					{ value: 'image/jpeg', label: 'JPEG' },
+					{ value: 'image/webp', label: 'WebP' }
+				]}
+			/>
+			{#if format !== 'image/png'}
+				<label class="q">
+					<span>Quality <span class="val">{quality}</span></span>
+					<input id="crop-q" type="range" min="40" max="100" bind:value={quality} />
+				</label>
+			{/if}
+			<button type="button" class="btn primary dl" onclick={save} disabled={saving}>
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+				Download {rect.w} × {rect.h}
+			</button>
+			<p class="hint">{name}-cropped.{ext}{lastSize ? ` · last file ${formatBytes(lastSize)}` : ''}</p>
+		</section>
+	{/snippet}
 
-<div class="notes">
+	{#snippet status()}
+		{#if bitmap}
+			<span class="ws-file">{name}</span>
+			<span class="ws-counts">
+				<span>Image {W} × {H}</span>
+				<span>Crop {rect.w} × {rect.h}</span>
+				<span>{Math.round(scale * 100)}%</span>
+			</span>
+		{:else}
+			<span>No image open</span>
+		{/if}
+	{/snippet}
+
+	{#snippet notes()}
 	<p>
 		Drag inside the frame to move it and drag the corners or edges to resize. With the frame focused, the arrow keys move it
 		by one pixel (ten with Shift). The numbers are in pixels of the full-size image, so the result is exact even though
@@ -317,35 +357,21 @@
 		tab, which removes EXIF data such as the camera and GPS location. JPEG has no transparency, so transparent areas
 		become white.
 	</p>
-</div>
+	{/snippet}
+</CanvasWorkspace>
 
 <style>
-	.top {
-		margin-top: 16px;
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
-	.toolbar-row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		margin: 20px 0 14px;
-	}
-	.tbtns {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-	.tbtns .on {
-		border-color: var(--text);
-	}
-	.stage {
-		display: flex;
-		justify-content: center;
-		padding: 16px;
-		border: 1px solid var(--line);
-		border-radius: var(--radius-lg);
-		background: repeating-conic-gradient(var(--well) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px;
+	.on {
+		background: var(--hover-soft);
+		box-shadow: inset 0 0 0 1px var(--line-strong);
 	}
 	.canvas {
 		position: relative;
@@ -401,40 +427,56 @@
 	.h.s { left: 50%; top: 100%; cursor: ns-resize; }
 	.h.sw { left: 0; top: 100%; cursor: nesw-resize; }
 	.h.w { left: 0; top: 50%; cursor: ew-resize; }
-	.out {
-		margin-top: 20px;
-	}
-	.body {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: space-between;
-		gap: 18px 32px;
-		padding: 20px 24px;
+	.canvas {
+		box-shadow: 0 8px 30px -12px rgb(0 0 0 / 0.35);
 	}
 	.nums {
-		display: flex;
-		gap: 12px;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 10px 12px;
 	}
-	.num {
-		width: 96px;
+	.num-field,
+	.q {
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+		font-size: 12.5px;
+		color: var(--muted);
+	}
+	.num-field input {
+		width: 100%;
+		min-width: 0;
+		height: 32px;
+		padding: 0 8px;
+		border: 1px solid var(--line);
+		border-radius: var(--radius-sm);
+		background: var(--card);
+		font-family: var(--font-mono);
+		font-size: 13px;
+		color: var(--text);
 		font-variant-numeric: tabular-nums;
 	}
-	.save {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: 14px 20px;
+	.num-field input:focus {
+		outline: none;
+		border-color: var(--line-strong);
 	}
 	.q input {
-		width: 140px;
 		accent-color: var(--accent);
 	}
 	.val {
-		margin-left: 6px;
-		font-weight: 400;
+		margin-left: 4px;
 		color: var(--faint);
 	}
-	.btn.primary {
-		height: 40px;
+	.hint {
+		margin: 0;
+		font-size: 12.5px;
+		line-height: 1.5;
+		color: var(--faint);
+		overflow-wrap: anywhere;
+	}
+	.dl {
+		justify-content: center;
+		width: 100%;
+		height: 38px;
 	}
 </style>

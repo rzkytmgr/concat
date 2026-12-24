@@ -30,7 +30,9 @@
 	let result = $state('');
 	let error = $state('');
 
-	async function save() {
+	/** Also called by a tool's menu bar Save button, through bind:this. */
+	export async function save() {
+		if (busy) return;
 		busy = true;
 		error = '';
 		result = '';

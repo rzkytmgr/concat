@@ -1,28 +1,18 @@
 <script lang="ts">
 	import { optimize } from 'svgo/browser';
 	import { utf8Encode } from '@concat/core';
-	import FileDrop, { type PickedFile } from '#lib/components/FileDrop.svelte';
-	import CodeEditor from '#lib/components/CodeEditor.svelte';
-	import OutputCard from '#lib/components/OutputCard.svelte';
+	import Workspace from '#lib/components/Workspace.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
 	import { formatBytes } from '#lib/image/client.js';
 
 	let input = $state('');
-	let name = $state('image');
 	let precision = $state<'1' | '2' | '3' | '5'>('3');
 	let multipass = $state(true);
 	let pretty = $state(false);
 	let keepIds = $state(false);
 	let keepTitle = $state(true);
-	let view = $state<'side' | 'code'>('side');
+	let view = $state<'preview' | 'code'>('preview');
 	let bg = $state<'check' | 'light' | 'dark'>('check');
-
-	async function open(files: PickedFile[]) {
-		const f = files[0]?.file;
-		if (!f) return;
-		input = await f.text();
-		name = f.name.replace(/\.svg$/i, '') || 'image';
-	}
 
 	const result = $derived.by(() => {
 		if (!input.trim()) return { output: '', error: '' };
@@ -57,16 +47,64 @@
 	const before = $derived(utf8Encode(input).length);
 	const after = $derived(utf8Encode(result.output).length);
 	const saved = $derived(before && result.output ? Math.round((1 - after / before) * 100) : 0);
+	const saving = $derived(
+		result.output ? `${formatBytes(before)} → ${formatBytes(after)} (${saved >= 0 ? `−${saved}` : `+${-saved}`}%)` : ''
+	);
+
+	// A small icon as a drawing program saves it: metadata, comments, long decimals.
+	const SAMPLE = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with a vector editor -->
+<svg
+   width="64"
+   height="64"
+   viewBox="0 0 64 64"
+   version="1.1"
+   id="svg8"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <title id="title1">Cat face</title>
+  <metadata id="metadata5">
+    <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description about="" /></rdf:RDF>
+  </metadata>
+  <defs id="defs2" />
+  <g id="layer1" style="display:inline;opacity:1">
+    <path id="path10" style="fill:#111111;fill-opacity:1;stroke:none;stroke-width:1.00000000" d="M 12.000000,8.0000000 L 22.500000,18.250000 C 25.333333,17.416667 28.666667,17.000000 32.000000,17.000000 C 35.333333,17.000000 38.666667,17.416667 41.500000,18.250000 L 52.000000,8.0000000 L 54.000000,30.000000 C 55.250000,32.666667 56.000000,35.500000 56.000000,38.500000 C 56.000000,50.375000 45.250000,58.000000 32.000000,58.000000 C 18.750000,58.000000 8.0000000,50.375000 8.0000000,38.500000 C 8.0000000,35.500000 8.7500000,32.666667 10.000000,30.000000 Z" />
+    <circle id="circle12" style="fill:#ffffff;fill-opacity:1;stroke:none" cx="23.500000" cy="37.000000" r="3.5000000" />
+    <circle id="circle14" style="fill:#ffffff;fill-opacity:1;stroke:none" cx="40.500000" cy="37.000000" r="3.5000000" />
+    <rect id="rect16" style="display:none" x="0" y="0" width="10" height="10" />
+  </g>
+</svg>
+`;
+
 	const url = (svg: string) => (svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : '');
 </script>
 
-<FileDrop accept=".svg,image/svg+xml" onfiles={open} compact={!!input} title={input ? 'Open another SVG' : 'Choose an SVG file, drop it here, or paste its code below'} hint="Optimized in this tab with SVGO; nothing is uploaded." />
-
-<div class="opts">
-	<div class="field">
-		<span class="field-label">Decimal places</span>
+<Workspace
+	id="svg"
+	name="SVG optimizer"
+	bind:input
+	{result}
+	inputLang="xml"
+	outputLang="xml"
+	inputLabel="SVG"
+	outputLabel="Output"
+	accept=".svg,image/svg+xml"
+	ext="svg"
+	mime="image/svg+xml"
+	saveName={(base) => `${base}.min.svg`}
+	sample={SAMPLE}
+	okLabel="Optimized"
+	errorLabel="Could not optimize"
+	extra={saving}
+	placeholder="Paste SVG code here, drop a .svg file, or press Ctrl+O to open one"
+	outputPlaceholder="The optimized SVG appears here as you type"
+	outputBody={view === 'preview' ? previewBody : undefined}
+>
+	{#snippet options()}
+		<span class="opt-label" aria-hidden="true">Decimals</span>
 		<Segmented
 			label="Decimal places"
+			size="sm"
 			bind:value={precision}
 			options={[
 				{ value: '1', label: '1' },
@@ -75,22 +113,24 @@
 				{ value: '5', label: '5' }
 			]}
 		/>
-	</div>
-	<div class="switches">
-		<label class="switch"><input type="checkbox" bind:checked={multipass} /> Several passes</label>
-		<label class="switch"><input type="checkbox" bind:checked={keepTitle} /> Keep title and description</label>
-		<label class="switch"><input type="checkbox" bind:checked={keepIds} /> Keep IDs</label>
-		<label class="switch"><input type="checkbox" bind:checked={pretty} /> Indent output</label>
-	</div>
-</div>
+		<label class="switch" title="Run the optimizer several times until nothing more shrinks"><input type="checkbox" bind:checked={multipass} /> Multipass</label>
+		<label class="switch" title="Keep the title and description elements"><input type="checkbox" bind:checked={keepTitle} /> Keep title</label>
+		<label class="switch" title="Keep IDs that CSS, JavaScript or use elements refer to"><input type="checkbox" bind:checked={keepIds} /> Keep IDs</label>
+		<label class="switch" title="Indent the output instead of one line"><input type="checkbox" bind:checked={pretty} /> Indent</label>
+	{/snippet}
 
-{#if result.output}
-	<section class="card compare" aria-labelledby="svg-cmp">
-		<div class="card-head">
-			<h2 class="card-title" id="svg-cmp">
-				{formatBytes(before)} → {formatBytes(after)}
-				<span class="saved" class:neg={saved < 0}>{saved >= 0 ? `−${saved}%` : `+${-saved}%`}</span>
-			</h2>
+	{#snippet outputTools({ result, useOutput })}
+		<Segmented
+			label="Show"
+			size="sm"
+			bind:value={view}
+			options={[
+				{ value: 'preview', label: 'Preview' },
+				{ value: 'code', label: 'Code' }
+			]}
+		/>
+		{#if view === 'preview'}
+			<span class="push"></span>
 			<Segmented
 				label="Background"
 				size="sm"
@@ -101,47 +141,17 @@
 					{ value: 'dark', label: 'Dark' }
 				]}
 			/>
-		</div>
-		<div class="pair {bg}">
-			<figure>
-				<img src={url(input)} alt="Original" />
-				<figcaption>Original</figcaption>
-			</figure>
-			<figure>
-				<img src={url(result.output)} alt="Optimized" />
-				<figcaption>Optimized</figcaption>
-			</figure>
-		</div>
-	</section>
-{/if}
+		{:else}
+			<button type="button" class="link push" onclick={useOutput} disabled={!result.output || result.output === input} title="Replace the input with this result">
+				Use as input
+			</button>
+		{/if}
+	{/snippet}
 
-<div class="io">
-	<div class="card">
-		<div class="card-head">
-			<label class="card-title" for="svg-in">SVG code</label>
-			<div class="card-actions">
-				<button type="button" class="btn quiet" onclick={() => (input = '')} disabled={!input}>Clear</button>
-			</div>
-		</div>
-		<CodeEditor id="svg-in" lang="xml" bind:value={input} placeholder={'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">…</svg>'} />
-	</div>
-	<OutputCard
-		id="svg-out"
-		title="Optimized"
-		lang="xml"
-		value={result.output}
-		error={result.error}
-		filename="{name}.min.svg"
-		mime="image/svg+xml"
-		rows={16}
-		placeholder="The optimized SVG appears here"
-	/>
-</div>
-
-<div class="notes">
+	{#snippet notes()}
 	<p>
 		SVGO removes what a drawing program leaves behind (editor metadata, comments, hidden elements, default attribute
-		values) and rewrites paths with shorter commands and fewer decimals. Check the side-by-side preview before saving: with
+		values) and rewrites paths with shorter commands and fewer decimals. Check the preview before saving: with
 		1 decimal place small icons can shift visibly, while 3 is safe for almost everything.
 	</p>
 	<p>
@@ -149,34 +159,33 @@
 		<code>viewBox</code>, so the SVG scales with CSS. Turn on “Keep IDs” if CSS, JavaScript or <code>&lt;use&gt;</code>
 		elements elsewhere refer to them. The previews are drawn as images, so nothing inside the SVG can run.
 	</p>
-</div>
+	{/snippet}
+</Workspace>
+
+{#snippet previewBody()}
+	<div class="pair {bg}" role="region" aria-label="Original and optimized side by side">
+		{#if result.output}
+			<figure>
+				<img src={url(input)} alt="Original" />
+				<figcaption>Original · {formatBytes(before)}</figcaption>
+			</figure>
+			<figure>
+				<img src={url(result.output)} alt="Optimized" />
+				<figcaption>Optimized · {formatBytes(after)}</figcaption>
+			</figure>
+		{:else}
+			<p class="empty">The original and optimized drawings appear here side by side.</p>
+		{/if}
+	</div>
+{/snippet}
 
 <style>
-	.opts {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: 14px 28px;
-		margin: 20px 0;
-	}
-	.switches {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 10px 22px;
-		padding-bottom: 8px;
-	}
-	.compare {
-		margin-bottom: 20px;
-		overflow: hidden;
-	}
-	.saved {
-		margin-left: 8px;
-		color: var(--syn-string);
-	}
-	.saved.neg {
-		color: var(--danger);
+	.push {
+		margin-left: auto;
 	}
 	.pair {
+		flex: 1;
+		min-height: 0;
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 	}
@@ -193,42 +202,34 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 10px;
+		gap: 12px;
+		min-height: 0;
 		margin: 0;
-		padding: 24px;
+		padding: 28px 24px 20px;
 	}
 	figure + figure {
 		border-left: 1px solid var(--line);
 	}
 	figure img {
+		flex: 1;
+		min-height: 0;
 		width: 100%;
-		max-width: 280px;
-		height: 200px;
+		max-width: 420px;
+		max-height: 420px;
 		object-fit: contain;
 	}
 	figcaption {
 		padding: 2px 10px;
 		border-radius: 999px;
 		background: var(--card);
+		box-shadow: inset 0 0 0 1px var(--line);
 		font-size: 12px;
 		color: var(--muted);
 	}
-	.io {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 20px;
-		align-items: stretch;
-	}
-	.io > :global(.card) {
-		display: flex;
-		flex-direction: column;
-	}
-	.io :global(.code-edit textarea) {
-		min-height: 360px;
-	}
-	@media (max-width: 1000px) {
-		.io {
-			grid-template-columns: 1fr;
-		}
+	.empty {
+		grid-column: 1 / -1;
+		margin: 16px 20px;
+		font-size: 13.5px;
+		color: var(--faint);
 	}
 </style>

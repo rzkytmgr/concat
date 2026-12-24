@@ -138,12 +138,59 @@
 		escaped = false;
 	}
 
+	function rename() {
+		renaming = doc.id;
+	}
+
 	const words = $derived(doc.text.trim() ? doc.text.trim().split(/\s+/).length : 0);
 	const lines = $derived(doc.text ? doc.text.split('\n').length : 1);
 	const bytes = $derived(new TextEncoder().encode(doc.text).length);
 </script>
 
-<div class="bar">
+<div class="ws" class:dragging>
+	<div class="ws-menubar" role="toolbar" aria-label="Text editor">
+		<div class="ws-group">
+			<button type="button" class="ws-mb" onclick={() => newTab()} title="Open a new empty tab">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>
+				New
+			</button>
+			<button type="button" class="ws-mb" onclick={() => fileInput?.click()} title="Open text files, each in its own tab">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5v8a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H8L6.5 3.5h-3a1 1 0 0 0-1 1z" /></svg>
+				Open
+			</button>
+			<button type="button" class="ws-mb" onclick={() => download(fileName(doc), doc.text)} disabled={!doc.text} title="Download this tab as {fileName(doc)} (Ctrl+S)">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+				Save
+			</button>
+			<span class="ws-sep" aria-hidden="true"></span>
+			<button type="button" class="ws-mb" onclick={rename} title="Rename this tab (or double-click it)">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5l2 2-7 7H3.5v-2z" /></svg>
+				Rename
+			</button>
+			<button type="button" class="ws-mb" onclick={() => close(doc.id)} title="Close this tab">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+				Close
+			</button>
+			<input bind:this={fileInput} type="file" accept=".txt,.md,.csv,.json,.log,.yml,.yaml,.xml,.html,.css,.js,.ts,text/*" multiple hidden onchange={(e) => open(e.currentTarget.files)} />
+		</div>
+		<div class="ws-group ws-options">
+			<span class="opt-label" aria-hidden="true">Size</span>
+			<Segmented
+				label="Text size"
+				size="sm"
+				bind:value={size}
+				options={[
+					{ value: 'sm', label: 'S' },
+					{ value: 'md', label: 'M' },
+					{ value: 'lg', label: 'L' }
+				]}
+			/>
+			<label class="switch"><input type="checkbox" bind:checked={mono} /> Monospace</label>
+			<label class="switch" title="The Tab key inserts a tab; press Esc first to move focus out instead"><input type="checkbox" bind:checked={tabKey} /> Tab key</label>
+			<label class="switch"><input type="checkbox" bind:checked={wrap} /> Wrap lines</label>
+		</div>
+	</div>
+
 	<div class="tabs" role="tablist" aria-label="Documents">
 		{#each docs as d (d.id)}
 			<div class="tab" class:on={d.id === active}>
@@ -170,41 +217,24 @@
 						{d.name}
 					</button>
 				{/if}
-				<button type="button" class="tab-x" onclick={() => close(d.id)} aria-label="Close {d.name}">✕</button>
+				<button type="button" class="tab-x" onclick={() => close(d.id)} aria-label="Close {d.name}">
+					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5l6 6M11 5l-6 6" /></svg>
+				</button>
 			</div>
 		{/each}
-		<button type="button" class="tab-new" onclick={() => newTab()} aria-label="New tab">+</button>
+		<button type="button" class="tab-new" onclick={() => newTab()} aria-label="New tab" title="New tab">
+			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>
+		</button>
 	</div>
-</div>
 
-<section class="card editor-card" class:dragging>
-	<div class="card-head">
-		<button type="button" class="btn quiet" onclick={() => (renaming = doc.id)}>Rename</button>
-		<button type="button" class="btn quiet" onclick={() => fileInput?.click()}>
-			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.5v-8M4.5 6 8 2.5 11.5 6M3 13.5h10" /></svg>
-			Open file
-		</button>
-		<input bind:this={fileInput} type="file" accept=".txt,.md,.csv,.json,.log,.yml,.yaml,.xml,.html,.css,.js,.ts,text/*" multiple hidden onchange={(e) => open(e.currentTarget.files)} />
-		<button type="button" class="btn quiet" onclick={() => download(fileName(doc), doc.text)} disabled={!doc.text}>
-			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
-			Download
-		</button>
-		<div class="card-actions opts">
-			<label class="switch"><input type="checkbox" bind:checked={wrap} /> Wrap</label>
-			<label class="switch"><input type="checkbox" bind:checked={mono} /> Monospace</label>
-			<Segmented
-				label="Text size"
-				size="sm"
-				bind:value={size}
-				options={[
-					{ value: 'sm', label: 'S' },
-					{ value: 'md', label: 'M' },
-					{ value: 'lg', label: 'L' }
-				]}
-			/>
+	{#if notice}
+		<div class="ws-alert" role="alert">
+			<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 5v3.5M8 11h.01" /></svg>
+			<p>{notice}</p>
+			<button type="button" class="ws-link" onclick={() => (notice = '')}>Dismiss</button>
 		</div>
-	</div>
-	{#if notice}<p class="notice is-error" role="alert">{notice}</p>{/if}
+	{/if}
+
 	<textarea
 		bind:this={area}
 		bind:value={doc.text}
@@ -212,7 +242,7 @@
 		class:mono
 		class:nowrap={!wrap}
 		spellcheck="true"
-		placeholder="Start typing, or drop a text file here. Everything is saved in this browser as you go."
+		placeholder="Start typing, or drop text files here. Everything is saved in this browser as you go."
 		aria-label="Text of {doc.name}"
 		{onkeydown}
 		onkeyup={updateCaret}
@@ -227,66 +257,95 @@
 			open(e.dataTransfer.files);
 		}}
 	></textarea>
-	<div class="status">
-		<span>Ln {caret.line}, Col {caret.col}</span>
-		<span>{lines.toLocaleString()} {lines === 1 ? 'line' : 'lines'}</span>
-		<span>{words.toLocaleString()} {words === 1 ? 'word' : 'words'}</span>
-		<span>{doc.text.length.toLocaleString()} characters</span>
-		<span>{bytes.toLocaleString()} bytes</span>
-		<span class="save" class:failed={status === 'failed'}>
+	{#if dragging}<div class="drop" aria-hidden="true">Drop text files to open them</div>{/if}
+
+	<footer class="ws-status">
+		<span class="ws-state" class:ok={status === 'saved'} class:bad={status === 'failed'}>
+			<span class="ws-dot" aria-hidden="true"></span>
 			{status === 'saved' ? 'Saved in this browser' : status === 'saving' ? 'Saving…' : 'Not saved: browser storage is full or blocked'}
 		</span>
+		<span class="ws-counts">
+			<span>Ln {caret.line}, Col {caret.col}</span>
+			<span>{lines.toLocaleString()} {lines === 1 ? 'line' : 'lines'}</span>
+			<span>{words.toLocaleString()} {words === 1 ? 'word' : 'words'}</span>
+			<span>{doc.text.length.toLocaleString()} chars</span>
+			<span>{bytes.toLocaleString()} B</span>
+		</span>
+		<span class="ws-local">Nothing is uploaded</span>
+	</footer>
+</div>
+
+<div class="ws-notes">
+	<div class="notes">
+		<p>
+			Every tab is saved to this browser’s local storage a moment after you stop typing, and comes back when you return.
+			Nothing is uploaded. Clearing site data, or a private window, loses it, so download anything you want to keep:
+			<kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>S</kbd> downloads the current tab, named after the tab (with <code>.txt</code>
+			added if the name has no extension).
+		</p>
+		<p>
+			Open or drop text files of any kind (.txt, .md, .csv, .json, code) up to 5 MB each. Browsers give a site about 5 MB
+			of storage in total, so very large documents may not save; the status bar says when that happens. With “Tab key” on,
+			press <kbd>Esc</kbd> and then <kbd>Tab</kbd> to move focus out of the editor.
+		</p>
 	</div>
-</section>
-
-<label class="switch tabkey"><input type="checkbox" bind:checked={tabKey} /> Tab key inserts a tab (press Esc first to move focus out)</label>
-
-<div class="notes">
-	<p>
-		Every tab is saved to this browser’s local storage a moment after you stop typing, and comes back when you return.
-		Nothing is uploaded. Clearing site data, or a private window, loses it, so download anything you want to keep:
-		<kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>S</kbd> downloads the current tab, named after the tab (with <code>.txt</code>
-		added if the name has no extension).
-	</p>
-	<p>
-		Open or drop text files of any kind (.txt, .md, .csv, .json, code) up to 5 MB each. Browsers give a site about 5 MB
-		of storage in total, so very large documents may not save; the status bar says when that happens.
-	</p>
 </div>
 
 <style>
-	.bar {
-		margin-bottom: -1px;
-		overflow-x: auto;
+	svg {
+		width: 15px;
+		height: 15px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
+	.tab-name:focus-visible,
+	.tab-x:focus-visible,
+	.tab-new:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+	/* Document tabs, like a browser's: the open one joins the page below it. */
 	.tabs {
 		display: flex;
 		align-items: flex-end;
-		gap: 4px;
-		min-width: min-content;
+		gap: 2px;
+		flex: none;
+		height: 38px;
+		padding: 0 12px;
+		border-bottom: 1px solid var(--line);
+		background: var(--well);
+		overflow-x: auto;
+		scrollbar-width: thin;
 	}
 	.tab {
-		position: relative;
 		display: flex;
 		align-items: center;
+		flex: none;
 		max-width: 220px;
+		height: 31px;
+		margin-bottom: -1px;
 		border: 1px solid transparent;
 		border-bottom: 0;
-		border-radius: var(--radius) var(--radius) 0 0;
-		background: var(--hover);
+		border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+	}
+	.tab:hover:not(.on) {
+		background: var(--hover-soft);
 	}
 	.tab.on {
-		z-index: 1;
 		border-color: var(--line);
 		background: var(--card);
 	}
 	.tab-name {
 		min-width: 0;
-		padding: 10px 6px 10px 14px;
+		height: 100%;
+		padding: 0 4px 0 12px;
 		border: 0;
 		background: none;
 		font: inherit;
-		font-size: 14px;
+		font-size: 13px;
 		color: var(--muted);
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -299,63 +358,67 @@
 	}
 	.rename {
 		width: 160px;
-		margin: 5px 4px 5px 8px;
-		padding: 4px 6px;
+		margin: 0 4px 0 6px;
+		padding: 3px 6px;
 		border: 1px solid var(--line-strong);
 		border-radius: 5px;
 		background: var(--card);
-		font-size: 14px;
+		font: inherit;
+		font-size: 13px;
+		color: var(--text);
 	}
 	.tab-x {
-		padding: 4px 10px 4px 4px;
+		display: grid;
+		place-items: center;
+		width: 22px;
+		height: 22px;
+		margin-right: 5px;
+		padding: 0;
 		border: 0;
+		border-radius: 4px;
 		background: none;
-		font-size: 11px;
 		color: var(--faint);
 		cursor: pointer;
 	}
+	.tab-x svg {
+		width: 12px;
+		height: 12px;
+	}
 	.tab-x:hover {
+		background: var(--hover);
 		color: var(--text);
 	}
 	.tab-new {
-		width: 36px;
-		height: 36px;
-		margin-bottom: 2px;
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 28px;
+		height: 28px;
+		margin: 0 0 2px 4px;
+		padding: 0;
 		border: 0;
 		border-radius: var(--radius-sm);
 		background: none;
-		font-size: 20px;
 		color: var(--muted);
 		cursor: pointer;
 	}
 	.tab-new:hover {
-		background: var(--hover);
+		background: var(--hover-soft);
 		color: var(--text);
 	}
-	.editor-card {
-		border-top-left-radius: 0;
-	}
-	.dragging {
-		box-shadow: 0 0 0 2px var(--accent);
-	}
-	.card-head {
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-	.opts {
-		gap: 16px;
-	}
+	/* With wrapping on, prose stays in a readable column in the middle of the wide editor. */
 	.text {
 		display: block;
+		flex: 1;
+		min-height: 0;
 		width: 100%;
-		min-height: 60vh;
-		padding: 20px 24px;
+		padding: 28px max(24px, calc((100% - 860px) / 2)) 48px;
 		border: 0;
 		background: var(--card);
 		color: var(--text);
 		font-family: var(--font-sans);
 		line-height: 1.7;
-		resize: vertical;
+		resize: none;
 		outline: none;
 		tab-size: 4;
 	}
@@ -363,6 +426,7 @@
 		font-family: var(--font-mono);
 	}
 	.text.nowrap {
+		padding-inline: 24px;
 		white-space: pre;
 		overflow-x: auto;
 	}
@@ -375,33 +439,15 @@
 	.size-lg {
 		font-size: 18px;
 	}
-	.status {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px 20px;
-		padding: 10px 24px;
-		border-top: 1px solid var(--line);
-		font-size: 12.5px;
-		color: var(--faint);
-		font-variant-numeric: tabular-nums;
-	}
-	.save {
-		margin-left: auto;
-	}
-	.save.failed {
-		color: var(--danger);
-	}
-	.tabkey {
-		margin-top: 14px;
-		font-size: 13.5px;
-	}
-	@media (max-width: 760px) {
-		.opts {
-			width: 100%;
-			margin-left: 0;
-		}
-		.save {
-			margin-left: 0;
-		}
+	.drop {
+		position: absolute;
+		inset: 86px 0 30px;
+		display: grid;
+		place-items: center;
+		border: 2px dashed var(--line-strong);
+		background: color-mix(in srgb, var(--card) 85%, transparent);
+		font-size: 14px;
+		font-weight: 500;
+		pointer-events: none;
 	}
 </style>

@@ -1,9 +1,13 @@
 <script lang="ts">
-	import { categories } from '@concat/core';
+	import { categories, tools } from '@concat/core';
 	import { resolve } from '$app/paths';
+	import { goto } from '$app/navigation';
+	import Dropdown from '#lib/components/Dropdown.svelte';
 	import ToolIcon from '#lib/components/ToolIcon.svelte';
+	import ToolGrid from '#lib/components/ToolGrid.svelte';
+	import PageCrumbs from '#lib/components/PageCrumbs.svelte';
 	import Seo from '#lib/components/Seo.svelte';
-	import { absolute, categoryIntro, categoryPath, SITE_NAME, toolPath } from '#lib/site.js';
+	import { absolute, categoryBlurb, categoryGlyph, categoryIntro, categoryPath, SITE_NAME, toolPath } from '#lib/site.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -11,6 +15,12 @@
 	const category = $derived(data.category);
 	const info = $derived(categoryIntro[category.id]);
 	const others = $derived(categories.filter((c) => c.id !== category.id));
+	const readyCount = (id: string) => tools.filter((t) => t.category === id && t.status === 'ready').length;
+	const options = categories.map((c) => ({ value: c.id, label: c.name }));
+
+	function switchTo(id: string) {
+		if (id !== category.id) goto(resolve('/category/[id]', { id }) + '/');
+	}
 	const title = $derived(`${info.title}: ${data.items.length} free online tools | ${SITE_NAME}`);
 	const description = $derived(
 		`${info.intro} ${data.items.length} tools, free, and all of them run in your browser.`.length <= 160
@@ -44,84 +54,95 @@
 
 <Seo title={title.length <= 60 ? title : `${info.title} | ${SITE_NAME}`} {description} path={categoryPath(category.id)} {jsonLd} />
 
-<header class="page-head">
+<PageCrumbs items={[{ label: 'All tools', href: resolve('/') }, { label: category.name }]}>
+	{#snippet after()}
+		<Dropdown value={category.id} {options} label="Switch to another category" align="start" onchange={switchTo}>
+			{#snippet icon()}
+				<svg class="switch-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 6l3-3 3 3M5 10l3 3 3-3" /></svg>
+			{/snippet}
+		</Dropdown>
+	{/snippet}
+	<span class="bar-note">{data.items.length} {data.items.length === 1 ? 'tool' : 'tools'}</span>
+</PageCrumbs>
+
+<header class="intro">
+	<ToolIcon slug={categoryGlyph[category.id]} category={category.id} size="md" />
 	<h1>{info.title}</h1>
-	<p class="lede">{info.intro} Everything runs inside this browser tab, so nothing you paste or open is uploaded.</p>
+	<p class="lede">{info.intro}</p>
+	<ul class="badges" aria-label="Privacy">
+		<li>Runs in this tab</li>
+		<li>Nothing uploaded</li>
+	</ul>
 </header>
 
-<ul class="list">
-	{#each data.items as tool (tool.slug)}
-		<li>
-			<a class="tool" href={resolve('/tools/[slug]', { slug: tool.slug }) + '/'}>
-				<ToolIcon slug={tool.slug} category={tool.category} />
-				<span class="text">
-					<h2>{tool.name}</h2>
-					<p>{tool.description}</p>
-				</span>
-			</a>
-		</li>
-	{/each}
-</ul>
+<ToolGrid tools={data.items} />
 
-<section class="more" aria-labelledby="more-title">
+<nav class="others" aria-labelledby="more-title">
 	<h2 id="more-title">Other categories</h2>
 	<ul>
 		{#each others as c (c.id)}
-			<li><a href={resolve('/category/[id]', { id: c.id }) + '/'}>{categoryIntro[c.id].title}</a></li>
+			<li>
+				<a class="chip" href={resolve('/category/[id]', { id: c.id }) + '/'} title={categoryBlurb[c.id]}>
+					<ToolIcon slug={categoryGlyph[c.id]} category={c.id} size="sm" />
+					{c.name}
+					<span class="chip-count">{readyCount(c.id)}</span>
+				</a>
+			</li>
 		{/each}
 	</ul>
-</section>
+</nav>
 
 <style>
-	.list {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-		gap: 14px;
-		margin: 0;
-		padding: 0;
-		list-style: none;
+	.bar-note {
+		font-size: 13.5px;
+		color: var(--faint);
 	}
-	.tool {
-		display: flex;
-		align-items: flex-start;
-		gap: 16px;
-		height: 100%;
-		padding: 20px 22px;
-		border: 1px solid var(--line);
-		border-radius: var(--radius-lg);
-		background: var(--card);
-		color: inherit;
-		transition: border-color 0.15s ease;
+	.switch-icon {
+		width: 14px;
+		height: 14px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
-	.tool:hover {
-		border-color: var(--line-strong);
+
+	/* Page intro in the home hero's type, scaled down and left-aligned like the tool pages. */
+	.intro {
+		margin: 8px 0 32px;
 	}
-	.text {
-		min-width: 0;
+	.intro h1 {
+		margin: 18px 0 0;
+		font-family: var(--font-hero);
+		font-size: clamp(30px, 4vw, 40px);
+		font-weight: 800;
+		line-height: 1.1;
+		letter-spacing: -0.03em;
+		word-spacing: 0.04em;
+		color: var(--text);
 	}
-	.tool h2 {
-		margin: 0;
-		font-size: 16.5px;
-		font-weight: 600;
-		letter-spacing: -0.005em;
-	}
-	.tool p {
-		margin: 6px 0 0;
-		font-size: 14.5px;
+	.lede {
+		max-width: 64ch;
+		margin: 12px 0 0;
+		font-size: 16px;
 		line-height: 1.6;
 		color: var(--muted);
 	}
-	.more {
+	.intro .badges {
+		margin-top: 16px;
+	}
+
+	.others {
 		margin-top: 56px;
-		padding-top: 20px;
-		border-top: 1px solid var(--line);
 	}
-	.more h2 {
+	.others h2 {
 		margin: 0 0 12px;
-		font-size: 17px;
+		font-family: var(--font-sans);
+		font-size: 15px;
 		font-weight: 600;
+		color: var(--muted);
 	}
-	.more ul {
+	.others ul {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 8px;
@@ -129,20 +150,47 @@
 		padding: 0;
 		list-style: none;
 	}
-	.more a {
-		display: inline-block;
-		padding: 7px 14px;
+	/* Same pill as the category filter on the home page, as a plain link. */
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		height: 36px;
+		padding: 0 12px 0 5px;
 		border: 1px solid var(--line);
 		border-radius: 999px;
-		font-size: 14px;
+		background: var(--card);
+		font-size: 13.5px;
+		font-weight: 500;
 		color: var(--text);
+		white-space: nowrap;
+		transition: border-color 0.12s ease;
 	}
-	.more a:hover {
-		background: var(--hover);
+	.chip :global(.tile) {
+		border-radius: 999px;
 	}
+	.chip:hover {
+		border-color: var(--line-strong);
+	}
+	.chip:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	.chip-count {
+		font-size: 12.5px;
+		font-weight: 400;
+		color: var(--faint);
+	}
+
 	@media (max-width: 640px) {
-		.list {
-			grid-template-columns: 1fr;
+		.intro {
+			margin: 0 0 24px;
+		}
+		.lede {
+			font-size: 15px;
+		}
+		.others {
+			margin-top: 44px;
 		}
 	}
 </style>

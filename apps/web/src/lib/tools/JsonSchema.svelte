@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { inferSchema, parseJson } from '@concat/core';
-	import TextTransform from '#lib/components/TextTransform.svelte';
+	import Workspace from '#lib/components/Workspace.svelte';
 
 	let required = $state(true);
 	let strict = $state(false);
@@ -9,32 +9,41 @@
 
 	const transform = (input: string) =>
 		JSON.stringify(inferSchema(parseJson(input), { required, strict, formats, title: title.trim() }), null, 2);
+
+	const SAMPLE = JSON.stringify([
+		{ id: 1, email: 'ada@example.com', joined: '2026-03-14T09:30:00Z', site: 'https://ada.example.com', tags: ['admin'], manager: null },
+		{ id: 2, email: 'lin@example.com', joined: '2026-07-02T16:05:00Z', site: 'https://lin.example.com', tags: [], manager: 1, note: 'Part time' }
+	]);
 </script>
 
-<TextTransform
+<Workspace
 	id="schema"
+	name="JSON Schema generator"
 	{transform}
-	inputLabel="Sample JSON"
-	outputLabel="JSON Schema"
-	monoOutput
 	inputLang="json"
 	outputLang="json"
-	placeholder={'[\n  { "id": 1, "email": "ada@example.com", "tags": ["admin"] },\n  { "id": 2, "email": "lin@example.com", "tags": [] }\n]'}
+	inputLabel="Sample JSON"
+	outputLabel="JSON Schema"
+	accept=".json,application/json,text/plain"
+	ext="json"
+	mime="application/schema+json"
+	saveName={(base) => `${base}.schema.json`}
+	sample={SAMPLE}
+	okLabel="Schema ready"
+	errorLabel="Invalid JSON"
+	placeholder="Paste sample JSON here, drop a .json file, or press Ctrl+O to open one"
+	outputPlaceholder="The JSON Schema appears here as you type"
 >
 	{#snippet options()}
-		<div class="fields">
-			<div class="field">
-				<label class="field-label" for="schema-title">Title</label>
-				<input id="schema-title" class="input" bind:value={title} placeholder="Optional" />
-			</div>
-			<div class="switches">
-				<label class="switch"><input type="checkbox" bind:checked={required} /> Mark fields required</label>
-				<label class="switch"><input type="checkbox" bind:checked={strict} /> No extra properties</label>
-				<label class="switch"><input type="checkbox" bind:checked={formats} /> Detect formats</label>
-			</div>
-		</div>
+		<label class="opt-label" for="schema-title">Title</label>
+		<input id="schema-title" class="input title" bind:value={title} placeholder="Optional" />
+		<label class="switch" title="Mark fields required when every sample has them"><input type="checkbox" bind:checked={required} /> Required</label>
+		<label class="switch" title="No extra properties: set additionalProperties to false"><input type="checkbox" bind:checked={strict} /> Strict</label>
+		<label class="switch" title="Detect formats such as date-time, email, uuid and uri"><input type="checkbox" bind:checked={formats} /> Formats</label>
 	{/snippet}
-	{#snippet footer()}
+	<!-- No "Use as input": a schema isn't a sample to infer from. -->
+	{#snippet outputTools()}{/snippet}
+	{#snippet notes()}
 		<p>
 			The schema describes what is in the sample and nothing more. If the top level is an array of objects, every object
 			is merged into one <code>items</code> schema: a field is required only when all of them have it, and a field that
@@ -47,16 +56,13 @@
 			patterns and enums can’t be guessed from one sample; add them by hand.
 		</p>
 	{/snippet}
-</TextTransform>
+</Workspace>
 
 <style>
-	.fields {
-		align-items: flex-end;
-	}
-	.switches {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 12px 24px;
-		padding-bottom: 8px;
+	.title {
+		width: 150px;
+		height: 30px;
+		padding: 0 8px;
+		font-size: 13px;
 	}
 </style>

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { gitignore, gitignoreTemplates } from '@concat/core';
-	import OutputCard from '#lib/components/OutputCard.svelte';
+	import GeneratorWorkspace from '#lib/components/GeneratorWorkspace.svelte';
 
 	let picked = $state<string[]>(['node', 'env', 'logs', 'macos', 'windows', 'vscode']);
 	let extra = $state('');
@@ -11,46 +11,50 @@
 		gitignoreTemplates.filter((t) => !filter.trim() || t.name.toLowerCase().includes(filter.trim().toLowerCase()))
 	);
 	const output = $derived(gitignore(picked, extra));
-
-	const toggle = (id: string) => (picked = picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id]);
+	const patterns = $derived(output.split('\n').filter((l) => l && !l.startsWith('#')).length);
+	const own = $derived(extra.split(/\r?\n/).filter((l) => l.trim()).length);
 </script>
 
-<div class="layout">
-	<div class="col">
-		<section class="card" aria-labelledby="gi-tpl">
-			<div class="card-head">
-				<h2 class="card-title" id="gi-tpl">Templates</h2>
-				<span class="hint">{picked.length} picked</span>
-				<div class="card-actions">
-					<button type="button" class="btn quiet" onclick={() => (picked = [])} disabled={!picked.length}>Clear</button>
-				</div>
-			</div>
-			<div class="card-body">
-				<input class="input" bind:value={filter} placeholder="Filter templates" aria-label="Filter templates" />
-				{#each groups as g (g)}
-					{@const items = visible.filter((t) => t.group === g)}
-					{#if items.length}
-						<h3>{g}</h3>
-						<div class="chips">
-							{#each items as t (t.id)}
-								<button type="button" class="chip" aria-pressed={picked.includes(t.id)} onclick={() => toggle(t.id)}>{t.name}</button>
-							{/each}
-						</div>
-					{/if}
-				{/each}
-			</div>
-		</section>
-		<section class="card">
-			<div class="card-head"><label class="card-title" for="gi-extra">Your own patterns</label></div>
-			<textarea id="gi-extra" class="editor is-data" bind:value={extra} spellcheck="false" placeholder={'secrets/\n*.local.json'}></textarea>
-		</section>
-	</div>
-	<div class="side">
-		<OutputCard id="gi-out" lang="gitignore" title=".gitignore" value={output} filename=".gitignore" rows={24} placeholder="Pick a template" />
-	</div>
-</div>
+<GeneratorWorkspace
+	id="gi"
+	name=".gitignore generator"
+	{output}
+	lang="gitignore"
+	fileName=".gitignore"
+	outputLabel="File"
+	placeholder="Pick a template on the left, or type your own patterns"
+	okLabel={picked.length ? `${picked.length} ${picked.length === 1 ? 'template' : 'templates'} · ${patterns} ${patterns === 1 ? 'pattern' : 'patterns'}` : `${patterns} own ${patterns === 1 ? 'pattern' : 'patterns'}`}
+	idleLabel="Pick a template"
+	sideLabel="Templates"
+>
+	{#snippet side()}
+		<div class="ws-side-head">
+			<h2>Templates</h2>
+			<span>{picked.length} of {gitignoreTemplates.length}</span>
+			<button type="button" class="ws-link push" onclick={() => (picked = [])} disabled={!picked.length}>Clear</button>
+		</div>
+		<div class="filter">
+			<input class="ws-input" type="search" bind:value={filter} placeholder="Filter templates" aria-label="Filter templates" spellcheck="false" />
+		</div>
+		<div class="ws-side-list">
+			{#each groups as g (g)}
+				{@const items = visible.filter((t) => t.group === g)}
+				{#if items.length}
+					<h3>{g}</h3>
+					{#each items as t (t.id)}
+						<label class="ws-check"><input type="checkbox" value={t.id} bind:group={picked} /> {t.name}</label>
+					{/each}
+				{/if}
+			{/each}
+			{#if !visible.length}<p class="none">No template matches “{filter.trim()}”.</p>{/if}
+		</div>
+		<div class="ws-side-foot">
+			<label class="own" for="gi-extra">Your own patterns {#if own}<span>{own}</span>{/if}</label>
+			<textarea id="gi-extra" class="ws-input area" bind:value={extra} rows="4" spellcheck="false" placeholder={'secrets/\n*.local.json'}></textarea>
+		</div>
+	{/snippet}
 
-<div class="notes">
+	{#snippet notes()}
 	<p>
 		Patterns that appear in more than one template are written once, under the first template that has them. A
 		pattern starting with <code>!</code> brings back a file an earlier line ignored, which is how
@@ -61,66 +65,46 @@
 		<code>git rm --cached &lt;file&gt;</code> and commit; it stays on your disk. Editor and OS files can also go in your
 		global ignore file (<code>core.excludesFile</code>) so every repository skips them.
 	</p>
-</div>
+	{/snippet}
+</GeneratorWorkspace>
 
 <style>
-	.layout {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 20px;
-		align-items: start;
+	.filter {
+		flex: none;
+		padding: 10px 16px 2px;
 	}
-	.col {
-		display: flex;
-		flex-direction: column;
-		gap: 20px;
-	}
-	.side {
-		position: sticky;
-		top: calc(var(--bar-h) + 20px);
-	}
-	h2 {
-		margin: 0;
+	.filter input {
+		width: 100%;
 	}
 	h3 {
-		margin: 22px 0 10px;
-		font-size: 13px;
+		margin: 12px 8px 4px;
+		font-size: 12px;
 		font-weight: 500;
 		color: var(--faint);
 	}
-	.chips {
+	h3:first-child {
+		margin-top: 4px;
+	}
+	.none {
+		margin: 8px;
+		font-size: 13px;
+		color: var(--faint);
+	}
+	.own {
 		display: flex;
-		flex-wrap: wrap;
 		gap: 8px;
+		font-size: 13px;
+		color: var(--muted);
 	}
-	.chip {
-		height: 34px;
-		padding: 0 14px;
-		border: 1px solid var(--line);
-		border-radius: 999px;
-		background: var(--card);
-		font: inherit;
-		font-size: 14px;
-		color: var(--text);
-		cursor: pointer;
+	.own span {
+		font-family: var(--font-mono);
+		font-size: 12px;
+		color: var(--faint);
 	}
-	.chip:hover {
-		border-color: var(--line-strong);
-	}
-	.chip[aria-pressed='true'] {
-		border-color: var(--accent);
-		background: var(--accent);
-		color: var(--on-accent);
-	}
-	.editor {
-		min-height: 140px;
-	}
-	@media (max-width: 1100px) {
-		.layout {
-			grid-template-columns: 1fr;
-		}
-		.side {
-			position: static;
-		}
+	.area {
+		height: auto;
+		padding: 7px 8px;
+		line-height: 1.5;
+		resize: vertical;
 	}
 </style>

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { caseStyles, convertCase, type CaseStyle } from '@concat/core';
-	import OutputCard from '#lib/components/OutputCard.svelte';
+	import Workspace from '#lib/components/Workspace.svelte';
 	import Dropdown from '#lib/components/Dropdown.svelte';
 
 	let input = $state('');
@@ -20,53 +20,39 @@
 		path: { name: 'path/case', note: 'File and route paths' }
 	};
 
-	const output = $derived(input ? convertCase(input, style) : '');
+	// Line by line, so a list of names becomes a list of identifiers instead of one long one.
+	const transform = (text: string) =>
+		text
+			.split('\n')
+			.map((line) => convertCase(line, style))
+			.join('\n');
+	const SAMPLE = 'user account ID\ngetUserAccountId\nXMLHttpRequest handler\nthe quick brown fox. jumps over';
 </script>
 
-<div class="layout">
-	<div class="card">
-		<div class="card-head">
-			<label class="card-title" for="case-in">Text</label>
-			<div class="card-actions">
-				<button type="button" class="btn quiet" onclick={() => (input = '')} disabled={!input}>Clear</button>
-			</div>
-		</div>
-		<textarea id="case-in" class="editor" bind:value={input} spellcheck="false" placeholder="e.g. user account ID, or getUserAccountId"></textarea>
-	</div>
+<Workspace
+	id="case"
+	name="Case converter"
+	bind:input
+	{transform}
+	inputLabel="Text"
+	outputLabel={meta[style].name}
+	placeholder="e.g. user account ID, or getUserAccountId. Drop a file or press Ctrl+O"
+	accept="text/*,.txt"
+	saveName={(base) => `${base}.${style}.txt`}
+	sample={SAMPLE}
+	okLabel={meta[style].name}
+	extra={meta[style].note}
+>
+	{#snippet options()}
+		<span class="opt-label" aria-hidden="true">Case</span>
+		<Dropdown label="Case" bind:value={style} options={caseStyles.map((s) => ({ value: s, label: meta[s].name, note: meta[s].note }))} />
+	{/snippet}
 
-	<OutputCard id="case-out" title="Result" value={output} rows={10} placeholder="The converted text shows up here">
-		{#snippet actions()}
-			<Dropdown label="Case" bind:value={style} options={caseStyles.map((s) => ({ value: s, label: meta[s].name, note: meta[s].note }))} />
-		{/snippet}
-	</OutputCard>
-</div>
-
-<div class="notes">
-	<p>
-		The programming styles split words at spaces, punctuation and case changes, so <code>XMLHttpRequest</code> becomes
-		<code>xml_http_request</code>. Title and sentence case keep your punctuation and spacing, but lower-case everything
-		first, which also lowers acronyms and names.
-	</p>
-</div>
-
-<style>
-	.layout {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 20px;
-		align-items: stretch;
-	}
-	.layout > :global(.card) {
-		display: flex;
-		flex-direction: column;
-	}
-	.layout :global(.editor) {
-		flex: 1;
-		min-height: 260px;
-	}
-	@media (max-width: 900px) {
-		.layout {
-			grid-template-columns: 1fr;
-		}
-	}
-</style>
+	{#snippet notes()}
+		<p>
+			The programming styles split words at spaces, punctuation and case changes, so <code>XMLHttpRequest</code> becomes
+			<code>xml_http_request</code>. Title and sentence case keep your punctuation and spacing, but lower-case everything
+			first, which also lowers acronyms and names. Each line is converted on its own.
+		</p>
+	{/snippet}
+</Workspace>

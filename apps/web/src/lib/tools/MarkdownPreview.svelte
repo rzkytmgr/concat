@@ -1,11 +1,8 @@
 <script lang="ts">
 	import { Marked } from 'marked';
 	import DOMPurify from 'dompurify';
-	import CodeEditor from '#lib/components/CodeEditor.svelte';
-	import CodeView from '#lib/components/CodeView.svelte';
-	import CopyButton from '#lib/components/CopyButton.svelte';
+	import Workspace from '#lib/components/Workspace.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
-	import { download } from '#lib/download.js';
 	import { escapeHtml, hasLang, highlight } from '#lib/highlight.js';
 
 	let input = $state('');
@@ -59,100 +56,105 @@
 		`<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${escapeHtml((input.match(/^#\s+(.+)$/m)?.[1] ?? 'Document').trim())}</title>\n</head>\n<body>\n${exportHtml}\n</body>\n</html>\n`
 	);
 
+	const SAMPLE = `# Release notes
+
+Version **0.2** moves the text tools into a full-width editor. Everything still runs in the browser, and nothing is uploaded.
+
+## What changed
+
+- [x] Open and save files from the menu bar
+- [x] Find with \`Ctrl+F\` in either pane
+- [ ] Dark theme screenshots
+
+| Tool | Input | Output |
+| --- | --- | --- |
+| JSON formatter | JSON | JSON or tree |
+| Markdown preview | Markdown | Page or HTML |
+
+> Images from other sites stay blocked until you allow them.
+
+\`\`\`js
+const html = marked.parse(source);
+\`\`\`
+
+See the [project on GitHub](https://github.com) for the full list.
+`;
+
 	const words = $derived(input.trim() ? input.trim().split(/\s+/).length : 0);
 </script>
 
-<div class="io">
-	<div class="card">
-		<div class="card-head">
-			<label class="card-title" for="md-src">Markdown</label>
-			<span class="hint">{words.toLocaleString()} {words === 1 ? 'word' : 'words'}</span>
-			<div class="card-actions">
-				<button type="button" class="btn quiet" onclick={() => (input = '')} disabled={!input}>Clear</button>
-			</div>
-		</div>
-		<CodeEditor
-			id="md-src"
-			lang="markdown"
-			bind:value={input}
-			placeholder={'# Title\n\nSome **bold** text, a [link](https://example.com) and a list:\n\n- [x] done\n- [ ] to do\n\n| Name | Role |\n| --- | --- |\n| Ada | Engineer |'}
+<Workspace
+	id="md"
+	name="Markdown preview"
+	bind:input
+	result={{ output: exportHtml, error: '' }}
+	inputLang="markdown"
+	outputLang="html"
+	inputLabel="Markdown"
+	outputLabel="Output"
+	accept=".md,.markdown,.mdown,.txt,text/markdown,text/plain"
+	ext="html"
+	mime="text/html"
+	saveName={(base) => `${base}.html`}
+	saveText={() => page}
+	wrapLines
+	sample={SAMPLE}
+	okLabel="Rendered · {words.toLocaleString()} {words === 1 ? 'word' : 'words'}"
+	extra={blocked && !remoteImages ? `${blocked} ${blocked === 1 ? 'image' : 'images'} not loaded` : ''}
+	placeholder="Write or paste Markdown here, drop a .md file, or press Ctrl+O to open one"
+	outputPlaceholder="The generated HTML appears here as you type"
+	outputBody={view === 'preview' ? previewBody : undefined}
+>
+	{#snippet options()}
+		<label class="switch" title="Treat single line breaks as line breaks, like GitHub comments"><input type="checkbox" bind:checked={breaks} /> Line breaks</label>
+		<label class="switch" title="Load images from other sites (they would see that you opened this page)"><input type="checkbox" bind:checked={remoteImages} /> Remote images</label>
+	{/snippet}
+
+	{#snippet outputTools()}
+		<Segmented
+			label="Show"
+			size="sm"
+			bind:value={view}
+			options={[
+				{ value: 'preview', label: 'Preview' },
+				{ value: 'html', label: 'HTML' }
+			]}
 		/>
-	</div>
+	{/snippet}
 
-	<section class="card out" aria-label="Result">
-		<div class="card-head">
-			<Segmented
-				label="Show"
-				size="sm"
-				bind:value={view}
-				options={[
-					{ value: 'preview', label: 'Preview' },
-					{ value: 'html', label: 'HTML' }
-				]}
-			/>
-			<div class="card-actions">
-				<button type="button" class="btn quiet" onclick={() => download('document.html', page, 'text/html')} disabled={!exportHtml}>
-					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
-					Download
-				</button>
-				<CopyButton value={exportHtml} label="Copy HTML" />
-			</div>
+	{#snippet notes()}
+		<p>
+			This follows GitHub Flavored Markdown: tables, task lists, strikethrough with <code>~~</code>, autolinks and fenced code
+			blocks, which are colored when the language is one this site knows (json, html, css, js, sql, yaml and a few more).
+			Raw HTML inside the Markdown is allowed but cleaned with DOMPurify, so scripts and event handlers are removed.
+		</p>
+		<p>
+			Images from other sites aren’t loaded until you allow it, since fetching them would tell those sites you opened this
+			page. The copied HTML keeps the image links either way. Copy gives the HTML fragment; Save wraps it in a minimal page
+			with no styles.
+		</p>
+	{/snippet}
+</Workspace>
+
+{#snippet previewBody()}
+	<div class="md" role="region" aria-label="Rendered preview">
+		<div class="md-body">
+			{#if preview}
+				{@html preview}
+			{:else}
+				<p class="ph">The rendered page appears here as you type.</p>
+			{/if}
 		</div>
-		{#if view === 'preview'}
-			<div class="md">
-				{#if preview}
-					{@html preview}
-				{:else}
-					<p class="ph">The rendered page appears here.</p>
-				{/if}
-			</div>
-		{:else}
-			<CodeView value={exportHtml} lang="html" label="Generated HTML" placeholder="The HTML appears here" />
-		{/if}
-	</section>
-</div>
-
-<div class="bar">
-	<label class="switch"><input type="checkbox" bind:checked={breaks} /> Treat single line breaks as breaks</label>
-	<label class="switch"><input type="checkbox" bind:checked={remoteImages} /> Load images from other sites</label>
-	{#if blocked && !remoteImages}<span class="blocked">{blocked} {blocked === 1 ? 'image' : 'images'} not loaded</span>{/if}
-</div>
-
-<div class="notes">
-	<p>
-		This follows GitHub Flavored Markdown: tables, task lists, strikethrough with <code>~~</code>, autolinks and fenced code
-		blocks, which are colored when the language is one this site knows (json, html, css, js, sql, yaml and a few more).
-		Raw HTML inside the Markdown is allowed but cleaned with DOMPurify, so scripts and event handlers are removed.
-	</p>
-	<p>
-		Images from other sites aren’t loaded until you allow it, since fetching them would tell those sites you opened this
-		page. The copied HTML keeps the image links either way. “Download” wraps the HTML in a minimal page with no styles.
-	</p>
-</div>
+	</div>
+{/snippet}
 
 <style>
-	.io {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 20px;
-		align-items: stretch;
-	}
-	.io > .card {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-	}
-	.io :global(.code-edit textarea) {
-		min-height: 520px;
-	}
-	.out :global(pre.code) {
-		flex: 1;
-	}
 	.md {
 		flex: 1;
-		padding: 20px 28px 28px;
+		min-height: 0;
+		padding: 24px 32px 40px;
 		overflow: auto;
-		max-height: 75vh;
+		background: var(--card);
 		font-size: 15px;
 		line-height: 1.65;
 		overflow-wrap: anywhere;
@@ -160,7 +162,10 @@
 	.ph {
 		color: var(--faint);
 	}
-	.md :global(> :first-child) {
+	.md-body {
+		max-width: 820px;
+	}
+	.md-body > :global(:first-child) {
 		margin-top: 0;
 	}
 	.md :global(h1),
@@ -248,21 +253,5 @@
 	.md :global(li:has(> input[type='checkbox'])) {
 		list-style: none;
 		margin-left: -1.3em;
-	}
-	.bar {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 10px 24px;
-		margin-top: 16px;
-	}
-	.blocked {
-		font-size: 13px;
-		color: var(--faint);
-	}
-	@media (max-width: 1100px) {
-		.io {
-			grid-template-columns: 1fr;
-		}
 	}
 </style>

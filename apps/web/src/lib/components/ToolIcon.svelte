@@ -88,6 +88,8 @@
 </script>
 
 <script lang="ts">
+	// `category` used to pick a tint per category. Icons are monochrome now; the prop stays
+	// so call sites keep passing it and a per-category style can come back without churn.
 	let {
 		slug,
 		category = 'neutral',
@@ -96,7 +98,7 @@
 	}: { slug: string; category?: string; size?: 'sm' | 'md' | 'lg'; dim?: boolean } = $props();
 </script>
 
-<span class="tile {size}" class:dim style:--t="var(--t-{category}, var(--hover))" style:--i="var(--i-{category}, var(--muted))" aria-hidden="true">
+<span class="tile {size}" class:dim data-category={category} aria-hidden="true">
 	<svg viewBox="0 0 20 20"><path d={glyphs[slug] ?? glyphs.overview} /></svg>
 </span>
 
@@ -106,8 +108,10 @@
 		place-items: center;
 		flex: none;
 		border-radius: 8px;
-		background: var(--t);
-		color: var(--i);
+		/* Monochrome: an unfilled square with a hairline edge, the glyph in the text colour. */
+		background: transparent;
+		box-shadow: inset 0 0 0 1px var(--line);
+		color: var(--text);
 	}
 	.sm {
 		width: 26px;

@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { diffText, unifiedDiff, type DiffMode, type DiffPart, type DiffRow } from '@concat/core';
+	import CompareWorkspace from '#lib/components/CompareWorkspace.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
-	import CopyButton from '#lib/components/CopyButton.svelte';
-	import { download } from '#lib/download.js';
 
 	let left = $state('');
 	let right = $state('');
@@ -13,14 +12,14 @@
 	let expanded = $state<Record<number, boolean>>({});
 
 	const ready = $derived(left !== '' || right !== '');
-	const result = $derived(ready ? diffText(left, right, { mode, ignoreCase, ignoreWhitespace: mode === 'line' && ignoreWhitespace }) : null);
+	const diff = $derived(ready ? diffText(left, right, { mode, ignoreCase, ignoreWhitespace: mode === 'line' && ignoreWhitespace }) : null);
 	const patch = $derived(ready && mode === 'line' ? unifiedDiff(left, right) : '');
 
 	type Block = { kind: 'rows'; rows: DiffRow[] } | { kind: 'fold'; start: number; rows: DiffRow[] };
 	const CONTEXT = 3;
 
 	const blocks = $derived.by(() => {
-		const rows = result?.rows ?? [];
+		const rows = diff?.rows ?? [];
 		const out: Block[] = [];
 		let i = 0;
 		while (i < rows.length) {
@@ -51,20 +50,81 @@
 		expanded = {};
 	});
 
-	function swap() {
-		[left, right] = [right, left];
-	}
+	const unit = $derived(mode === 'line' ? 'lines' : 'characters');
+	const status = $derived.by(() => {
+		if (!diff) return { tone: 'idle' as const, text: 'Waiting for input' };
+		if (diff.identical) return { tone: 'same' as const, text: 'No differences' };
+		return { tone: 'ok' as const, text: `+${diff.added.toLocaleString()} −${diff.removed.toLocaleString()} ${unit}` };
+	});
+	const patchOut = $derived(diff && !diff.identical ? patch : '');
+
+	const SAMPLE = {
+		left: `server {
+    listen 80;
+    server_name concat.example;
+
+    root /var/www/concat;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /assets/ {
+        expires 7d;
+    }
+
+    gzip on;
+    gzip_types text/css application/javascript;
+}
+`,
+		right: `server {
+    listen 443 ssl;
+    server_name concat.example www.concat.example;
+
+    root /var/www/concat;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /assets/ {
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    gzip on;
+    gzip_types text/css application/javascript image/svg+xml;
+}
+`
+	};
 </script>
 
 {#snippet parts(list: DiffPart[] | undefined, text: string)}
 	{#if list}{#each list as p, i (i)}{#if p.kind === 'same'}{p.text}{:else}<mark class={p.kind}>{p.text}</mark>{/if}{/each}{:else}{text}{/if}
 {/snippet}
 
-<div class="opts">
-	<div class="field">
-		<span class="field-label">Compare by</span>
+<CompareWorkspace
+	id="diff"
+	name="Text diff"
+	bind:left
+	bind:right
+	leftPlaceholder="Paste the original text here, or drop a file"
+	rightPlaceholder="Paste the changed text here, or drop a file"
+	accept="text/*,.txt,.md,.csv,.log,.json,.yaml,.yml,.xml,.html,.css,.js,.ts,.py,.sql,.conf,.ini,.env"
+	sample={SAMPLE}
+	resultLabel="Differences"
+	{status}
+	copyText={patchOut}
+	copyLabel="Copy patch"
+	saveFile={mode === 'line' ? { text: patchOut, name: 'changes.diff', mime: 'text/x-diff' } : undefined}
+>
+	{#snippet options()}
+		<span class="opt-label" aria-hidden="true">Compare</span>
 		<Segmented
 			label="Compare by"
+			size="sm"
 			bind:value={mode}
 			options={[
 				{ value: 'line', label: 'Lines' },
@@ -72,137 +132,95 @@
 				{ value: 'char', label: 'Characters' }
 			]}
 		/>
-	</div>
-	{#if mode === 'line'}
-		<div class="field">
-			<span class="field-label">View</span>
+		<label class="switch"><input type="checkbox" bind:checked={ignoreCase} /> Ignore case</label>
+		{#if mode === 'line'}
+			<label class="switch" title="Treat runs of spaces as one and ignore them at line ends"><input type="checkbox" bind:checked={ignoreWhitespace} /> Ignore spaces</label>
+		{/if}
+	{/snippet}
+
+	{#snippet resultTools()}
+		{#if diff && !diff.identical}
+			<span class="stats">
+				<span class="plus">+{diff.added.toLocaleString()}</span>
+				<span class="minus">−{diff.removed.toLocaleString()}</span>
+				{unit}
+			</span>
+		{/if}
+		{#if mode === 'line' && diff && !diff.identical}
+			<span class="push"></span>
 			<Segmented
 				label="View"
+				size="sm"
 				bind:value={view}
 				options={[
 					{ value: 'split', label: 'Side by side' },
 					{ value: 'inline', label: 'Inline' }
 				]}
 			/>
-		</div>
-	{/if}
-	<div class="switches">
-		<label class="switch"><input type="checkbox" bind:checked={ignoreCase} /> Ignore case</label>
-		{#if mode === 'line'}
-			<label class="switch"><input type="checkbox" bind:checked={ignoreWhitespace} /> Ignore spaces</label>
 		{/if}
-	</div>
-</div>
+	{/snippet}
 
-<div class="io">
-	<div class="card">
-		<div class="card-head">
-			<label class="card-title" for="diff-a">Original</label>
-			<div class="card-actions">
-				<button type="button" class="btn quiet" onclick={() => (left = '')} disabled={!left}>Clear</button>
-			</div>
-		</div>
-		<textarea id="diff-a" class="editor is-data" bind:value={left} spellcheck="false" placeholder="Paste the original text"></textarea>
-	</div>
-	<button type="button" class="btn swap" onclick={swap} title="Swap the two sides" aria-label="Swap the two sides" disabled={!ready}>
-		<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.5h10M10.5 3 13 5.5 10.5 8M13 10.5H3M5.5 8 3 10.5 5.5 13" /></svg>
-	</button>
-	<div class="card">
-		<div class="card-head">
-			<label class="card-title" for="diff-b">Changed</label>
-			<div class="card-actions">
-				<button type="button" class="btn quiet" onclick={() => (right = '')} disabled={!right}>Clear</button>
-			</div>
-		</div>
-		<textarea id="diff-b" class="editor is-data" bind:value={right} spellcheck="false" placeholder="Paste the changed text"></textarea>
-	</div>
-</div>
-
-{#if result}
-	<section class="card result" aria-labelledby="diff-res">
-		<div class="card-head">
-			<h2 class="card-title" id="diff-res">Differences</h2>
-			<span class="hint stats">
-				{#if result.identical}
-					No differences
-				{:else}
-					<span class="plus">+{result.added.toLocaleString()}</span>
-					<span class="minus">−{result.removed.toLocaleString()}</span>
-					{mode === 'line' ? 'lines' : 'characters'}
-				{/if}
-			</span>
-			{#if patch && !result.identical}
-				<div class="card-actions">
-					<button type="button" class="btn quiet" onclick={() => download('changes.diff', patch, 'text/x-diff')}>
-						<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
-						Download patch
-					</button>
-					<CopyButton value={patch} label="Copy as patch" />
-				</div>
-			{/if}
-		</div>
-
-		{#if result.identical}
+	{#snippet result()}
+		{#if !diff}
+			<p class="same-note">Paste text on each side, or press Sample, to see the differences.</p>
+		{:else if diff.identical}
 			<p class="same-note">Both sides are the same{ignoreCase || ignoreWhitespace ? ' with the current options' : ''}.</p>
 		{:else if mode !== 'line'}
-			<pre class="flow">{@render parts(result.parts, '')}</pre>
+			<pre class="flow">{@render parts(diff.parts, '')}</pre>
 		{:else}
-			<div class="scroll">
-				<table class="grid" class:inline={view === 'inline'}>
-					<tbody>
-						{#each blocks as block, b (b)}
-							{#if block.kind === 'fold'}
-								<tr class="fold">
-									<td colspan={view === 'split' ? 4 : 3}>
-										<button type="button" onclick={() => (expanded[block.start] = true)}>
-											Show {block.rows.length} unchanged {block.rows.length === 1 ? 'line' : 'lines'}
-										</button>
-									</td>
+		<table class="grid" class:inline={view === 'inline'}>
+			<tbody>
+				{#each blocks as block, b (b)}
+					{#if block.kind === 'fold'}
+						<tr class="fold">
+							<td colspan={view === 'split' ? 4 : 3}>
+								<button type="button" onclick={() => (expanded[block.start] = true)}>
+									Show {block.rows.length} unchanged {block.rows.length === 1 ? 'line' : 'lines'}
+								</button>
+							</td>
+						</tr>
+					{:else if view === 'split'}
+						{#each block.rows as row, r (r)}
+							<tr class={row.kind}>
+								<td class="no">{row.left?.no ?? ''}</td>
+								<td class="code l" class:empty={!row.left}>{#if row.left}{@render parts(row.left.parts, row.left.text)}{/if}</td>
+								<td class="no">{row.right?.no ?? ''}</td>
+								<td class="code r" class:empty={!row.right}>{#if row.right}{@render parts(row.right.parts, row.right.text)}{/if}</td>
+							</tr>
+						{/each}
+					{:else}
+						{#each block.rows as row, r (r)}
+							{#if row.kind === 'same'}
+								<tr class="same">
+									<td class="no">{row.left?.no}</td>
+									<td class="no">{row.right?.no}</td>
+									<td class="code"><span class="sign"> </span>{row.right?.text}</td>
 								</tr>
-							{:else if view === 'split'}
-								{#each block.rows as row, r (r)}
-									<tr class={row.kind}>
-										<td class="no">{row.left?.no ?? ''}</td>
-										<td class="code l" class:empty={!row.left}>{#if row.left}{@render parts(row.left.parts, row.left.text)}{/if}</td>
-										<td class="no">{row.right?.no ?? ''}</td>
-										<td class="code r" class:empty={!row.right}>{#if row.right}{@render parts(row.right.parts, row.right.text)}{/if}</td>
-									</tr>
-								{/each}
 							{:else}
-								{#each block.rows as row, r (r)}
-									{#if row.kind === 'same'}
-										<tr class="same">
-											<td class="no">{row.left?.no}</td>
-											<td class="no">{row.right?.no}</td>
-											<td class="code"><span class="sign"> </span>{row.right?.text}</td>
-										</tr>
-									{:else}
-										{#if row.left}
-											<tr class="del">
-												<td class="no">{row.left.no}</td>
-												<td class="no"></td>
-												<td class="code l"><span class="sign">−</span>{@render parts(row.left.parts, row.left.text)}</td>
-											</tr>
-										{/if}
-										{#if row.right}
-											<tr class="add">
-												<td class="no"></td>
-												<td class="no">{row.right.no}</td>
-												<td class="code r"><span class="sign">+</span>{@render parts(row.right.parts, row.right.text)}</td>
-											</tr>
-										{/if}
-									{/if}
-								{/each}
+								{#if row.left}
+									<tr class="del">
+										<td class="no">{row.left.no}</td>
+										<td class="no"></td>
+										<td class="code l"><span class="sign">−</span>{@render parts(row.left.parts, row.left.text)}</td>
+									</tr>
+								{/if}
+								{#if row.right}
+									<tr class="add">
+										<td class="no"></td>
+										<td class="no">{row.right.no}</td>
+										<td class="code r"><span class="sign">+</span>{@render parts(row.right.parts, row.right.text)}</td>
+									</tr>
+								{/if}
 							{/if}
 						{/each}
-					</tbody>
-				</table>
-			</div>
+					{/if}
+				{/each}
+			</tbody>
+		</table>
 		{/if}
-	</section>
-{/if}
+	{/snippet}
 
-<div class="notes">
+	{#snippet notes()}
 	<p>
 		Lines are matched with the Myers algorithm, the same idea behind <code>git diff</code>. When a line is replaced, the
 		words that changed inside it are marked too, so a one-character fix in a long line is easy to spot. Long stretches of
@@ -213,47 +231,17 @@
 		indentation changed. The patch is a unified diff that <code>git apply</code> and <code>patch</code> understand. Windows
 		line endings are treated the same as Unix ones.
 	</p>
-</div>
+	{/snippet}
+</CompareWorkspace>
 
 <style>
-	.opts {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: 16px 28px;
-		margin-bottom: 20px;
-	}
-	.switches {
-		display: flex;
-		gap: 12px 24px;
-		padding-bottom: 8px;
-	}
-	.io {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-		gap: 12px;
-		align-items: stretch;
-	}
-	.io > .card {
-		display: flex;
-		flex-direction: column;
-	}
-	.io .editor {
-		flex: 1;
-		min-height: 240px;
-	}
-	.swap {
-		align-self: center;
-		width: 36px;
-		padding: 0;
-	}
-	.result {
-		margin-top: 24px;
-		overflow: hidden;
-	}
 	.stats {
 		display: inline-flex;
 		gap: 8px;
+		font-family: var(--font-mono);
+		font-size: 12px;
+		text-transform: none;
+		letter-spacing: 0;
 	}
 	.plus {
 		color: var(--syn-string);
@@ -265,23 +253,18 @@
 	}
 	.same-note {
 		margin: 0;
-		padding: 20px 24px;
-		color: var(--muted);
+		padding: 16px 20px;
+		font-size: 13.5px;
+		color: var(--faint);
 	}
 	.flow {
 		margin: 0;
-		padding: 20px 24px;
+		padding: 16px 20px;
 		font-family: var(--font-mono);
 		font-size: 14px;
 		line-height: 1.75;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
-		max-height: 70vh;
-		overflow: auto;
-	}
-	.scroll {
-		overflow: auto;
-		max-height: 75vh;
 	}
 	.grid {
 		width: 100%;
@@ -365,14 +348,5 @@
 	}
 	.fold button:hover {
 		color: var(--text);
-	}
-	@media (max-width: 900px) {
-		.io {
-			grid-template-columns: 1fr;
-		}
-		.swap {
-			justify-self: center;
-			transform: rotate(90deg);
-		}
 	}
 </style>

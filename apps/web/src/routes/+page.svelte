@@ -5,28 +5,56 @@
 	import { getTool, type ToolMeta } from '@concat/core';
 	import { prefs } from '#lib/prefs.svelte.js';
 	import ToolIcon from '#lib/components/ToolIcon.svelte';
+	import ToolGrid from '#lib/components/ToolGrid.svelte';
+	import BrandMark from '#lib/components/BrandMark.svelte';
 	import Seo from '#lib/components/Seo.svelte';
-	import { absolute, SITE_NAME, SITE_TAGLINE, toolPath } from '#lib/site.js';
-
-	const blurbs: Record<string, string> = {
-		text: 'Cleanup and reshaping for plain text, plus notes and to-dos that stay in this browser.',
-		encoding: 'Turn text into another representation and back again.',
-		number: 'Number bases, byte order, a calculator, timestamps and time zones.',
-		hash: 'Digests, keyed MACs, password encryption, and secrets you can hand out.',
-		cipher: 'Puzzle and CTF ciphers. Fun to use, useless for real secrets.',
-		generator: 'Placeholder text, fixtures and identifiers for development.',
-		web: 'JSON, tables, and the small files and tags every site needs.',
-		image: 'Convert, crop, watermark and sign images, clean their metadata, and work with color.',
-		files: 'Pack and unpack archives, and merge, split or rearrange PDFs.',
-		code: 'Make QR codes and barcodes, or read a QR code.'
-	};
+	import { absolute, categoryGlyph, SITE_NAME, SITE_TAGLINE, toolPath } from '#lib/site.js';
 
 	const bySlug = (slugs: string[]) => slugs.map((s) => getTool(s)).filter((t): t is ToolMeta => !!t && t.status === 'ready');
-	const favorites = $derived(bySlug(prefs.favorites));
-	const recent = $derived(bySlug(prefs.recent).filter((t) => !prefs.favorites.includes(t.slug)).slice(0, 6));
+	const recent = $derived(bySlug(prefs.recent).slice(0, 6));
 
 	let query = $state('');
 	let field: HTMLInputElement;
+	let heroTitle: HTMLHeadingElement;
+
+	// Category strip: one line that scrolls sideways. The arrow buttons show only when there
+	// is more to see in that direction.
+	let catStrip: HTMLElement;
+	let canLeft = $state(false);
+	let canRight = $state(false);
+
+	function measureStrip() {
+		if (!catStrip) return;
+		const { scrollLeft, scrollWidth, clientWidth } = catStrip;
+		canLeft = scrollLeft > 2;
+		canRight = scrollLeft + clientWidth < scrollWidth - 2;
+	}
+
+	function nudgeStrip(direction: 1 | -1) {
+		catStrip.scrollBy({ left: direction * catStrip.clientWidth * 0.7, behavior: 'smooth' });
+	}
+	let glowFrame = 0;
+
+	// Moves the headline's faded spot toward the mouse. Coordinates are relative to the
+	// headline box and clamped a little past its edges, so the fade still leans the right way
+	// when the cursor is elsewhere in the hero. Touch and pen keep the resting position.
+	function trackGlow(event: PointerEvent) {
+		if (event.pointerType !== 'mouse') return;
+		const { clientX, clientY } = event;
+		cancelAnimationFrame(glowFrame);
+		glowFrame = requestAnimationFrame(() => {
+			const box = heroTitle.getBoundingClientRect();
+			const clamp = (n: number) => Math.min(115, Math.max(-15, n));
+			heroTitle.style.setProperty('--glow-x', `${clamp(((clientX - box.left) / box.width) * 100)}%`);
+			heroTitle.style.setProperty('--glow-y', `${clamp(((clientY - box.top) / box.height) * 100)}%`);
+		});
+	}
+
+	function resetGlow() {
+		cancelAnimationFrame(glowFrame);
+		heroTitle.style.removeProperty('--glow-x');
+		heroTitle.style.removeProperty('--glow-y');
+	}
 
 	const found = $derived.by(() => {
 		const q = query.trim().toLowerCase();
@@ -36,11 +64,20 @@
 		return tools.filter((t) => hits.has(t) || byCategory.includes(t.category));
 	});
 
-	const sections = $derived(
-		categories
-			.map((c) => ({ ...c, blurb: blurbs[c.id], items: found.filter((t) => t.category === c.id) }))
-			.filter((c) => c.items.length > 0)
-	);
+	// Categories picked in the strip. Empty means every category; otherwise only tools in a
+	// picked category are shown. Combined with the search query.
+	let picked = $state<string[]>([]);
+	const togglePick = (id: string) => (picked = picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id]);
+	const shown = $derived(picked.length ? found.filter((t) => picked.includes(t.category)) : found);
+	const filtered = $derived(picked.length > 0 || query.trim() !== '');
+
+	$effect(() => {
+		void found;
+		measureStrip();
+	});
+
+	// One flat list for the grid, still ordered by category so related tools sit together.
+	const ordered = $derived(categories.flatMap((c) => shown.filter((t) => t.category === c.id)));
 
 	function onwindowkey(e: KeyboardEvent) {
 		const typing = (e.target as HTMLElement).matches('input, textarea, select, [contenteditable]');
@@ -59,7 +96,7 @@
 			query = '';
 		}
 		if (e.key === 'Enter' && query) {
-			const first = found.find((t) => t.status === 'ready');
+			const first = ordered.find((t) => t.status === 'ready');
 			if (first) goto(resolve('/tools/[slug]', { slug: first.slug }) + '/');
 		}
 	}
@@ -92,148 +129,221 @@
 	jsonLd={homeJsonLd}
 />
 
-<header class="page-head">
-	<h1>All tools</h1>
+<section class="hero" aria-labelledby="hero-title" onpointermove={trackGlow} onpointerleave={resetGlow}>
+	<p class="eyebrow">
+		<BrandMark size={32} />
+		<span>concat</span>
+	</p>
+	<h1 id="hero-title" bind:this={heroTitle}>Everything works<br />in your browser</h1>
 	<p class="lede">
-		Clean up, convert, hash and encrypt text without sending it anywhere. Each tool runs inside this browser tab, so it's fine to
-		paste tokens or config you would rather keep to yourself.
+		Everything runs directly in your browser, keeping your files and data on your device. No uploads, no hassle, just tools
+		ready to use.
 	</p>
-</header>
-
-<svelte:window onkeydowncapture={onwindowkey} />
-
-<div class="filter">
-	<label class="search">
-		<span class="sr-only">Filter tools</span>
-		<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14" /></svg>
-		<input
-			bind:this={field}
-			bind:value={query}
-			onkeydown={onfieldkey}
-			type="search"
-			placeholder="Filter {ready} tools by name, purpose or format, e.g. “json”, “heic”, “password”"
-			autocomplete="off"
-			spellcheck="false"
-			aria-controls="tool-list"
-		/>
+	<div class="filter">
+		<label class="search">
+			<span class="sr-only">Filter tools</span>
+			<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14" /></svg>
+			<input
+				bind:this={field}
+				bind:value={query}
+				onkeydown={onfieldkey}
+				type="search"
+				placeholder="Search {ready} tools, e.g. “json”, “heic”"
+				autocomplete="off"
+				spellcheck="false"
+				aria-controls="tool-list"
+			/>
+			{#if query}
+				<button type="button" class="clear" onclick={() => ((query = ''), field.focus())} aria-label="Clear filter">
+					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+				</button>
+			{:else}
+				<kbd aria-hidden="true">/</kbd>
+			{/if}
+		</label>
 		{#if query}
-			<button type="button" class="clear" onclick={() => ((query = ''), field.focus())} aria-label="Clear filter">
-				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
-			</button>
-		{:else}
-			<kbd aria-hidden="true">/</kbd>
+			<p class="keys" aria-live="polite">
+				<span>{shown.length} {shown.length === 1 ? 'tool matches' : 'tools match'} “{query.trim()}”</span>
+				{#if shown.length}<span><kbd>Enter</kbd> open the first one</span>{/if}
+				<span><kbd>Esc</kbd> clear</span>
+			</p>
 		{/if}
-	</label>
-	<p class="keys" aria-live="polite">
-		{#if query}
-			<span>{found.length} {found.length === 1 ? 'tool matches' : 'tools match'} “{query.trim()}”</span>
-			{#if found.length}<span><kbd>Enter</kbd> open the first one</span>{/if}
-			<span><kbd>Esc</kbd> clear</span>
-		{:else}
-			<span class="count">{ready === tools.length ? `${tools.length} tools` : `${ready} of ${tools.length} tools ready`} in {categories.length} groups</span>
-		{/if}
-	</p>
+	</div>
+
+	{#if recent.length}
+		<div class="quick" role="group" aria-label="Recently used">
+			<span class="quick-label">Recently used</span>
+			{@render chips(recent)}
+			<button type="button" class="quick-clear" onclick={() => prefs.clearRecent()}>Clear</button>
+		</div>
+	{/if}
+</section>
+
+<div class="list-head" id="all-tools">
+	<h2 aria-live="polite">{filtered ? `${shown.length} ${shown.length === 1 ? 'tool' : 'tools'}` : `All ${ready} tools`}</h2>
 </div>
 
-{#snippet chips(list: ToolMeta[])}
-	<ul class="chips">
-		{#each list as tool (tool.slug)}
-			<li>
-				<a class="chip" href={resolve('/tools/[slug]', { slug: tool.slug }) + '/'}>
-					<ToolIcon slug={tool.slug} category={tool.category} size="sm" />
-					<span>{tool.name}</span>
-				</a>
-			</li>
+
+<div class="cat-bar" class:fade-left={canLeft} class:fade-right={canRight}>
+	<div class="cat-strip" role="group" aria-label="Filter by category" bind:this={catStrip} onscroll={measureStrip}>
+		<button type="button" class="chip all" aria-pressed={picked.length === 0} onclick={() => (picked = [])}>All</button>
+		{#each categories as c (c.id)}
+			{@const n = found.filter((t) => t.category === c.id).length}
+			{@const on = picked.includes(c.id)}
+			<button type="button" class="chip" aria-pressed={on} disabled={!n && !on} aria-controls="tool-list" onclick={() => togglePick(c.id)}>
+				<ToolIcon slug={categoryGlyph[c.id]} category={c.id} size="sm" dim={!n} />
+				{c.name}
+				<span class="chip-count">{n}</span>
+			</button>
 		{/each}
-	</ul>
+	</div>
+	{#if canLeft}
+		<button type="button" class="cat-nav prev" aria-label="Scroll categories left" onclick={() => nudgeStrip(-1)}>
+			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>
+		</button>
+	{/if}
+	{#if canRight}
+		<button type="button" class="cat-nav next" aria-label="Scroll categories right" onclick={() => nudgeStrip(1)}>
+			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
+		</button>
+	{/if}
+</div>
+
+<svelte:window onkeydowncapture={onwindowkey} onresize={measureStrip} />
+
+{#snippet chips(list: ToolMeta[])}
+	{#each list as tool (tool.slug)}
+		<a class="chip" href={resolve('/tools/[slug]', { slug: tool.slug }) + '/'}>
+			<ToolIcon slug={tool.slug} category={tool.category} size="sm" />
+			{tool.name}
+		</a>
+	{/each}
 {/snippet}
 
-{#if !query && (favorites.length || recent.length)}
-	<div class="mine">
-		{#if favorites.length}
-			<section class="shelf" aria-labelledby="shelf-fav">
-				<div class="shelf-head">
-					<h2 id="shelf-fav">
-						<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" /></svg>
-						Favorites
-					</h2>
-				</div>
-				{@render chips(favorites)}
-			</section>
+{#if ordered.length}
+	<ToolGrid id="tool-list" tools={ordered} />
+{:else}
+	<div class="card empty">
+		{#if query}
+			<p class="empty-title">No tool matches “{query.trim()}”{picked.length ? ' in the picked categories' : ''}</p>
+			<p>Try a shorter word, or a format like “csv”, “png” or “base64”.</p>
+		{:else}
+			<p class="empty-title">No tools in the picked categories</p>
 		{/if}
-		{#if recent.length}
-			<section class="shelf" aria-labelledby="shelf-recent">
-				<div class="shelf-head">
-					<h2 id="shelf-recent">
-						<svg class="clock" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 4.8V8l2.2 1.6" /></svg>
-						Recently used
-					</h2>
-					<button type="button" class="btn quiet sm" onclick={() => prefs.clearRecent()}>Clear</button>
-				</div>
-				{@render chips(recent)}
-			</section>
-		{/if}
+		<button type="button" class="btn" onclick={() => ((query = ''), (picked = []), field.focus())}>Show all tools</button>
 	</div>
 {/if}
 
-<div id="tool-list">
-
-{#each sections as section (section.id)}
-	<section class="group" aria-labelledby="g-{section.id}">
-		<div class="group-head">
-			<h2 id="g-{section.id}"><a href={resolve('/category/[id]', { id: section.id }) + '/'}>{section.name}</a></h2>
-			<p>{section.blurb}</p>
-		</div>
-
-		<ul class="grid">
-			{#each section.items as tool (tool.slug)}
-				{@const planned = tool.status === 'planned'}
-				<li>
-					<a class="tool" class:planned href={resolve('/tools/[slug]', { slug: tool.slug }) + '/'}>
-						<div class="tool-top">
-							<ToolIcon slug={tool.slug} category={tool.category} dim={planned} />
-							{#if planned}<span class="pill">Planned</span>{/if}
-						</div>
-						<h3>{tool.name}</h3>
-						<p title={tool.description}>{tool.description}</p>
-						{#if !planned}
-							<span class="open">
-								Open
-								<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5l7-7M5.5 4.5h6v6" /></svg>
-							</span>
-						{/if}
-					</a>
-				</li>
-			{/each}
-		</ul>
-	</section>
-{:else}
-	<div class="empty">
-		<p class="empty-title">No tool matches “{query.trim()}”</p>
-		<p>Try a shorter word, or a format like “csv”, “png” or “base64”.</p>
-		<button type="button" class="btn" onclick={() => ((query = ''), field.focus())}>Show all tools</button>
-	</div>
-{/each}
-</div>
-
 <style>
+	/* One vertical rhythm for the hero: small steps inside a group, large steps between groups. */
+	.hero {
+		--gap-s: 14px;
+		--gap-m: 24px;
+		--gap-l: 32px;
+		--gap-xl: 56px;
+		position: relative;
+		isolation: isolate;
+		padding: var(--gap-xl) 0 80px;
+		text-align: center;
+	}
+	/* Faint line grid behind the hero, spanning the window and fading out at the edges. */
+	.hero::before {
+		content: '';
+		position: absolute;
+		z-index: -1;
+		/* Reaches up past the content padding and under the navbar, which is clear at the top. */
+		inset: calc(-48px - var(--bar-full)) -100vmax 0;
+		--grid: color-mix(in srgb, var(--line) 50%, transparent);
+		background-image:
+			linear-gradient(to right, var(--grid) 1px, transparent 1px),
+			linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+		background-size: 40px 40px;
+		background-position: center top;
+		/* Sized in px: the layer is far wider than the window, so percentages would barely fade. */
+		mask-image: radial-gradient(ellipse 760px 580px at 50% calc(280px + var(--bar-full)), rgb(0 0 0 / 0.8) 20%, transparent 100%);
+	}
+	.eyebrow {
+		display: inline-flex;
+		align-items: center;
+		gap: 10px;
+		margin: 0;
+		font-size: 20px;
+		font-weight: 650;
+		letter-spacing: -0.01em;
+	}
+	/*
+	 * Both lines share one solid colour; a radial gradient clipped to the text washes out the
+	 * middle of the second line. fit-content makes the gradient's percentages follow the text,
+	 * not the full column, so the fade sits on the words at every width.
+	 */
+	.hero h1 {
+		width: fit-content;
+		margin: var(--gap-m) auto 0;
+		padding-bottom: 0.08em;
+		font-family: var(--font-hero);
+		font-size: clamp(38px, 6.4vw, 68px);
+		font-weight: 800;
+		letter-spacing: -0.035em;
+		word-spacing: 0.04em;
+		line-height: 1.04;
+		color: var(--text);
+		background: radial-gradient(
+			ellipse 40% 46% at var(--glow-x) var(--glow-y),
+			color-mix(in srgb, var(--text) 62%, transparent) 0%,
+			color-mix(in srgb, var(--text) 84%, transparent) 50%,
+			var(--text) 100%
+		);
+		-webkit-background-clip: text;
+		background-clip: text;
+		-webkit-text-fill-color: transparent;
+		transition:
+			--glow-x 0.35s ease-out,
+			--glow-y 0.35s ease-out;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.hero h1 {
+			transition: none;
+		}
+	}
+	.hero .lede {
+		max-width: 60ch;
+		margin: var(--gap-m) auto 0;
+		font-size: 17px;
+		line-height: 1.65;
+		color: var(--muted);
+	}
+	.list-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+		margin-bottom: 12px;
+		padding-top: 8px;
+		scroll-margin-top: calc(var(--bar-h) + 16px);
+	}
+	.list-head h2 {
+		margin: 0;
+		font-family: var(--font-sans);
+		font-size: 15px;
+		font-weight: 600;
+		color: var(--muted);
+	}
 	.filter {
-		position: sticky;
-		top: var(--bar-h);
-		z-index: 3;
-		margin: -12px -16px 36px;
-		padding: 12px 16px 10px;
-		background: var(--canvas);
+		position: relative;
+		max-width: 600px;
+		margin: var(--gap-l) auto 0;
+		text-align: left;
 	}
 	.search {
 		display: flex;
 		align-items: center;
-		gap: 12px;
+		gap: 10px;
 		height: 52px;
 		padding: 0 12px 0 18px;
 		border: 1px solid var(--line);
-		border-radius: var(--radius-lg);
+		border-radius: 14px;
 		background: var(--card);
+		box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 20px -8px rgb(0 0 0 / 0.12);
 		cursor: text;
 		transition:
 			border-color 0.12s ease,
@@ -306,12 +416,16 @@
 		color: var(--faint);
 	}
 	.keys {
+		position: absolute;
+		top: 100%;
+		left: 0;
+		right: 0;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
+		justify-content: center;
 		gap: 8px 20px;
-		min-height: 22px;
-		margin: 10px 2px 0;
+		margin: 12px 0 0;
 		font-size: 13.5px;
 		color: var(--faint);
 	}
@@ -320,254 +434,214 @@
 		align-items: center;
 		gap: 7px;
 	}
-	.mine {
-		display: flex;
-		flex-direction: column;
-		gap: 22px;
-		margin-bottom: 52px;
-	}
-	.shelf-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		margin-bottom: 10px;
-	}
-	.shelf-head h2 {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		font-family: var(--font-sans);
-		font-size: 14px;
-		font-weight: 600;
-		letter-spacing: 0;
-		color: var(--muted);
-	}
-	.shelf-head svg {
-		width: 15px;
-		height: 15px;
-		fill: #d4a017;
-	}
-	.shelf-head svg.clock {
-		fill: none;
-		stroke: var(--faint);
-		stroke-width: 1.5;
-		stroke-linecap: round;
-	}
-	.shelf-head .btn {
-		height: 28px;
-		padding: 0 8px;
-		font-size: 13px;
-	}
-	.chips {
+
+	.quick {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
 		gap: 8px;
-		margin: 0;
-		padding: 0;
-		list-style: none;
+		max-width: 920px;
+		/* Leaves room for the match hint that hangs under the search. */
+		margin: 48px auto 0;
+	}
+	.quick-label {
+		margin-right: 2px;
+		font-size: 13px;
+		font-weight: 500;
+		color: var(--faint);
 	}
 	.chip {
+		flex: none;
 		display: inline-flex;
+		font: inherit;
+		cursor: pointer;
 		align-items: center;
-		gap: 9px;
-		height: 40px;
-		padding: 0 14px 0 7px;
+		gap: 8px;
+		height: 36px;
+		padding: 0 12px 0 5px;
 		border: 1px solid var(--line);
 		border-radius: 999px;
 		background: var(--card);
-		font-size: 14px;
+		font-size: 13.5px;
 		font-weight: 500;
-		transition: border-color 0.12s ease;
-	}
-	.chip:hover {
-		border-color: var(--line-strong);
+		color: var(--text);
+		white-space: nowrap;
+		transition:
+			border-color 0.12s ease,
+			background 0.12s ease;
 	}
 	.chip :global(.tile) {
 		border-radius: 999px;
 	}
+	.chip:hover {
+		border-color: var(--line-strong);
+	}
+	.chip-count {
+		font-size: 12.5px;
+		font-weight: 400;
+		color: var(--faint);
+	}
+	.chip:disabled {
+		color: var(--faint);
+		cursor: default;
+	}
+	.chip:disabled:hover {
+		border-color: var(--line);
+	}
+	.chip.all {
+		padding: 0 16px;
+	}
+	/* Picked: inverted, like the primary button, so the active filters read at a glance. */
+	.chip[aria-pressed='true'] {
+		border-color: var(--text);
+		background: var(--text);
+		color: var(--card);
+	}
+	/* The icon tile follows the chip's inverted colours. */
+	.chip[aria-pressed='true'] :global(.tile) {
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--card) 30%, transparent);
+		color: var(--card);
+	}
+	.chip[aria-pressed='true'] .chip-count {
+		color: color-mix(in srgb, var(--card) 65%, transparent);
+	}
+	.chip:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	.quick-clear {
+		height: 28px;
+		padding: 0 8px;
+		border: 0;
+		border-radius: var(--radius-sm);
+		background: transparent;
+		font: inherit;
+		font-size: 13px;
+		color: var(--faint);
+		cursor: pointer;
+	}
+	.quick-clear:hover {
+		background: var(--hover);
+		color: var(--text);
+	}
+
+	/* Categories: one sideways-scrolling line, faded at whichever edge has more to show. */
+	.cat-bar {
+		--fade-l: 0px;
+		--fade-r: 0px;
+		position: relative;
+		margin-bottom: 28px;
+	}
+	.cat-bar.fade-left {
+		--fade-l: 72px;
+	}
+	.cat-bar.fade-right {
+		--fade-r: 72px;
+	}
+	.cat-strip {
+		display: flex;
+		gap: 8px;
+		padding: 2px 0;
+		overflow-x: auto;
+		scrollbar-width: none;
+		mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%);
+	}
+	.cat-strip::-webkit-scrollbar {
+		display: none;
+	}
+	.cat-nav {
+		position: absolute;
+		top: 50%;
+		display: grid;
+		place-items: center;
+		width: 34px;
+		height: 34px;
+		padding: 0;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		background: var(--card);
+		box-shadow: 0 2px 8px -2px rgb(0 0 0 / 0.18);
+		color: var(--text);
+		cursor: pointer;
+		transform: translateY(-50%);
+		transition: border-color 0.12s ease;
+	}
+	.cat-nav:hover {
+		border-color: var(--line-strong);
+	}
+	.cat-nav.prev {
+		left: -4px;
+	}
+	.cat-nav.next {
+		right: -4px;
+	}
+	.cat-nav svg {
+		width: 16px;
+		height: 16px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
 	.empty {
-		padding: 48px 24px;
-		border: 1px dashed var(--line-strong);
-		border-radius: var(--radius-lg);
+		padding: 40px 24px;
 		text-align: center;
-		color: var(--muted);
 	}
 	.empty p {
 		margin: 0 0 6px;
-		font-size: 14.5px;
+		color: var(--muted);
 	}
 	.empty .empty-title {
-		font-size: 17px;
+		font-size: 16px;
 		font-weight: 600;
 		color: var(--text);
 	}
 	.empty .btn {
 		margin-top: 14px;
 	}
-	@media (max-width: 960px) {
-		.filter {
-			margin: -8px -20px 28px;
-			padding: 8px 20px 8px;
-		}
-		.search input {
-			font-size: 15px;
-		}
-		.search kbd {
-			display: none;
-		}
-	}
-
-	.group + .group {
-		margin-top: 56px;
-	}
-	.group-head {
-		display: flex;
-		align-items: baseline;
-		flex-wrap: wrap;
-		gap: 4px 16px;
-		margin-bottom: 18px;
-		padding-bottom: 14px;
-		border-bottom: 1px solid var(--line);
-	}
-	h2 a {
-		color: inherit;
-	}
-	h2 a:hover {
-		text-decoration: underline;
-		text-decoration-thickness: 1px;
-		text-underline-offset: 4px;
-	}
-	h2 {
-		margin: 0;
-		font-family: var(--font-display);
-		font-size: 24px;
-		font-weight: 500;
-		letter-spacing: -0.01em;
-	}
-	.group-head p {
-		margin: 0;
-		font-size: 14.5px;
-		color: var(--muted);
-	}
-
-	.grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-		gap: 16px;
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-	.grid {
-		align-items: start;
-	}
-
-	.tool {
-		display: flex;
-		flex-direction: column;
-		width: 100%;
-		height: 260px;
-		padding: 22px 22px 20px;
-		border: 1px solid var(--line);
-		border-radius: var(--radius-lg);
-		background: var(--card);
-		transition:
-			border-color 0.15s ease,
-			transform 0.15s ease;
-	}
-	.tool:hover {
-		border-color: var(--line-strong);
-	}
-	.tool:hover .open {
-		color: var(--accent-ink);
-	}
-	.tool:hover .open svg {
-		transform: translate(2px, -2px);
-	}
-	.tool-top {
-		display: flex;
-		align-items: flex-start;
-		justify-content: space-between;
-		margin-bottom: 18px;
-	}
-	h3 {
-		margin: 0;
-		overflow: hidden;
-		font-size: 16.5px;
-		font-weight: 600;
-		letter-spacing: -0.005em;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.tool > * {
-		flex: none;
-	}
-	.tool p {
-		display: -webkit-box;
-		margin: 6px 0 0;
-		overflow: hidden;
-		font-size: 14.5px;
-		line-height: 1.6;
-		color: var(--muted);
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
-	}
-	.open {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		margin-top: auto;
-		padding-top: 18px;
-		font-size: 14px;
-		font-weight: 550;
-		color: var(--text);
-		transition: color 0.15s ease;
-	}
-	.open svg {
-		width: 15px;
-		height: 15px;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.6;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-		transition: transform 0.15s ease;
-	}
-
-	.tool.planned {
-		border-style: dashed;
-		background: transparent;
-	}
-	.tool.planned h3 {
-		color: var(--muted);
-		font-weight: 550;
-	}
-	.pill {
-		padding: 2px 9px;
-		border-radius: 999px;
-		background: var(--hover);
-		font-size: 12px;
-		font-weight: 500;
-		color: var(--muted);
-	}
 
 	@media (max-width: 640px) {
-		.count {
-			margin-left: 0;
+		.hero {
+			--gap-m: 20px;
+			--gap-l: 28px;
+			--gap-xl: 40px;
+			padding: 24px 0 56px;
 		}
-		.keys span:not(.count) {
+		.hero .lede {
+			font-size: 16px;
+		}
+		/* Recent and categories each become one swipeable line running edge to edge. */
+		.quick {
+			flex-wrap: nowrap;
+			justify-content: flex-start;
+			max-width: none;
+			margin: 44px -20px 0;
+			padding: 0 20px;
+			overflow-x: auto;
+			scrollbar-width: none;
+		}
+		.quick::-webkit-scrollbar {
 			display: none;
 		}
-		.group + .group {
-			margin-top: 44px;
+		.quick-label,
+		.quick-clear {
+			flex: none;
 		}
-		.grid {
-			grid-template-columns: 1fr;
-			gap: 12px;
+		.cat-bar {
+			margin: 0 -20px 24px;
 		}
-		.tool {
-			padding: 18px;
+		.cat-strip {
+			padding: 2px 20px;
+		}
+		/* Swiping does the job on touch screens. */
+		.cat-nav {
+			display: none;
+		}
+		/* No hardware keyboard to press "/" on most phones. */
+		.search kbd {
+			display: none;
 		}
 	}
 </style>

@@ -54,11 +54,11 @@
 		color: var(--text);
 	}
 	button.active {
-		background: var(--card);
+		background: var(--gb-bg);
 		color: var(--text);
 		box-shadow:
-			0 1px 2px rgb(0 0 0 / 0.08),
-			0 0 0 1px var(--line);
+			var(--gb-shadow),
+			0 0 0 1px var(--gb-border);
 	}
 	.sm button {
 		height: 26px;

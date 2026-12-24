@@ -14,7 +14,7 @@
 
 <div class="field">
 	<label class="field-label" for={id}>{label}</label>
-	<div class="row">
+	<div class="cf-row">
 		<label class="swatch" style:--c={swatch}>
 			<input type="color" value={swatch} oninput={(e) => (value = e.currentTarget.value)} aria-label="{label} picker" />
 		</label>
@@ -23,7 +23,8 @@
 </div>
 
 <style>
-	.row {
+	/* Not .row: that global class in app.css is the tool list row. */
+	.cf-row {
 		display: flex;
 		gap: 8px;
 	}

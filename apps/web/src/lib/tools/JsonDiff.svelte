@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { jsonDiff, parseJson, toJsonPatch, type JsonChange } from '@concat/core';
-	import CodeEditor from '#lib/components/CodeEditor.svelte';
-	import CopyButton from '#lib/components/CopyButton.svelte';
+	import CompareWorkspace from '#lib/components/CompareWorkspace.svelte';
 
 	let left = $state('');
 	let right = $state('');
@@ -33,9 +32,32 @@
 	};
 	const typeOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
 
-	function swap() {
-		[left, right] = [right, left];
+	const total = $derived(changes?.length ?? 0);
+	const status = $derived.by(() => {
+		if (!a.ok && a.error) return { tone: 'bad' as const, text: `Invalid JSON in the original${lineAt(a.error)}` };
+		if (!b.ok && b.error) return { tone: 'bad' as const, text: `Invalid JSON in the changed side${lineAt(b.error)}` };
+		if (!changes) return { tone: 'idle' as const, text: a.ok || b.ok ? 'Waiting for the other side' : 'Waiting for input' };
+		if (!total) return { tone: 'same' as const, text: 'No differences' };
+		return { tone: 'ok' as const, text: `${total} ${total === 1 ? 'change' : 'changes'}` };
+	});
+	function lineAt(error: string) {
+		const m = /line (\d+),? column (\d+)/i.exec(error);
+		return m ? ` · line ${m[1]}, column ${m[2]}` : '';
 	}
+
+	const SAMPLE = {
+		left: JSON.stringify(
+			{ name: 'concat', version: '0.1.0', private: true, tools: ['json-format', 'base64', 'uuid'], build: { target: 'es2022', minify: true }, license: 'MIT' },
+			null,
+			2
+		),
+		right: JSON.stringify(
+			{ name: 'concat', version: '0.2.0', tools: ['json-format', 'base64', 'sql-format'], build: { target: 'es2023', minify: true, sourcemap: false }, license: 'Apache-2.0' },
+			null,
+			2
+		)
+	};
+
 	function format(which: 'l' | 'r') {
 		const p = which === 'l' ? a : b;
 		if (!p.ok) return;
@@ -45,121 +67,81 @@
 	}
 </script>
 
-<div class="io">
-	{#each [{ k: 'l' as const, label: 'Original', id: 'jd-a', p: a }, { k: 'r' as const, label: 'Changed', id: 'jd-b', p: b }] as side (side.k)}
-		<div class="card">
-			<div class="card-head">
-				<label class="card-title" for={side.id}>{side.label}</label>
-				{#if side.p.ok}<span class="hint">Valid JSON</span>{/if}
-				<div class="card-actions">
-					<button type="button" class="btn quiet" onclick={() => format(side.k)} disabled={!side.p.ok}>Format</button>
-					<button type="button" class="btn quiet" onclick={() => (side.k === 'l' ? (left = '') : (right = ''))} disabled={side.k === 'l' ? !left : !right}>Clear</button>
-				</div>
+<CompareWorkspace
+	id="jd"
+	name="JSON diff"
+	bind:left
+	bind:right
+	lang="json"
+	leftPlaceholder={'Paste the original JSON here, or drop a .json file\n\n{"name": "concat", "version": 1}'}
+	rightPlaceholder={'Paste the changed JSON here, or drop a .json file\n\n{"name": "concat", "version": 2, "tags": ["new"]}'}
+	leftError={a.ok ? '' : a.error}
+	rightError={b.ok ? '' : b.error}
+	accept=".json,application/json,text/plain"
+	sample={SAMPLE}
+	{status}
+	extra={total ? `+${counts.added} −${counts.removed} ~${counts.changed}` : ''}
+	copyText={patch}
+	copyLabel="Copy patch"
+	saveFile={{ text: patch, name: 'changes.patch.json', mime: 'application/json-patch+json' }}
+>
+	{#snippet options()}
+		<label class="switch" title="Ignore the order of items in arrays"><input type="checkbox" bind:checked={ignoreArrayOrder} /> Ignore array order</label>
+	{/snippet}
+
+	{#snippet paneTools(side)}
+		{@const p = side === 'left' ? a : b}
+		<button type="button" class="link" onclick={() => format(side === 'left' ? 'l' : 'r')} disabled={!p.ok} title="Indent this side with 2 spaces">Format</button>
+	{/snippet}
+
+	{#snippet resultTools()}
+		{#if changes?.length}
+			<div class="filters" role="radiogroup" aria-label="Show">
+				{#each [['all', `All ${changes.length}`], ['added', `Added ${counts.added}`], ['removed', `Removed ${counts.removed}`], ['changed', `Changed ${counts.changed}`]] as [k, label] (k)}
+					<button type="button" role="radio" aria-checked={filter === k} class="f {k}" class:on={filter === k} onclick={() => (filter = k as typeof filter)}>{label}</button>
+				{/each}
 			</div>
-			{#if side.k === 'l'}
-				<CodeEditor id={side.id} lang="json" bind:value={left} placeholder={'{"name": "concat", "version": 1}'} />
-			{:else}
-				<CodeEditor id={side.id} lang="json" bind:value={right} placeholder={'{"name": "concat", "version": 2, "tags": ["new"]}'} />
-			{/if}
-			{#if side.p.error}
-				<p class="notice is-error" role="alert">
-					<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 5v3.5M8 11h.01" /></svg>
-					{side.p.error}
-				</p>
-			{/if}
-		</div>
-		{#if side.k === 'l'}
-			<button type="button" class="btn swap" onclick={swap} title="Swap the two sides" aria-label="Swap the two sides">
-				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.5h10M10.5 3 13 5.5 10.5 8M13 10.5H3M5.5 8 3 10.5 5.5 13" /></svg>
-			</button>
 		{/if}
-	{/each}
-</div>
+		{#if changes?.length && ignoreArrayOrder}<span class="push hint">No JSON Patch while array order is ignored</span>{/if}
+	{/snippet}
 
-<div class="bar">
-	<label class="switch"><input type="checkbox" bind:checked={ignoreArrayOrder} /> Ignore the order of items in arrays</label>
-</div>
-
-{#if changes}
-	<section class="card result" aria-labelledby="jd-res">
-		<div class="card-head">
-			<h2 class="card-title" id="jd-res">Changes</h2>
-			{#if changes.length}
-				<div class="filters" role="radiogroup" aria-label="Show">
-					{#each [['all', `All ${changes.length}`], ['added', `Added ${counts.added}`], ['removed', `Removed ${counts.removed}`], ['changed', `Changed ${counts.changed}`]] as [k, label] (k)}
-						<button type="button" role="radio" aria-checked={filter === k} class="f {k}" class:on={filter === k} onclick={() => (filter = k as typeof filter)}>{label}</button>
-					{/each}
-				</div>
-				<div class="card-actions">
-					{#if patch}<CopyButton value={patch} label="Copy JSON Patch" />{/if}
-				</div>
-			{/if}
-		</div>
-		{#if !changes.length}
+	{#snippet result()}
+		{#if !changes}
+			<p class="empty">{a.error || b.error ? 'Fix the JSON above to see the changes.' : 'Paste a JSON document on each side, or press Sample, to see what changed.'}</p>
+		{:else if !changes.length}
 			<p class="empty">The two documents are equal{ignoreArrayOrder ? ' when array order is ignored' : ''}. Key order never matters.</p>
 		{:else}
-			<div class="scroll">
-				<table>
-					<thead><tr><th>Path</th><th>Change</th><th>Before</th><th>After</th></tr></thead>
-					<tbody>
-						{#each shown as c (c.path + c.kind)}
-							<tr>
-								<td class="path"><code>{c.path}</code></td>
-								<td><span class="badge {c.kind}">{c.kind}</span>{#if c.kind === 'changed' && typeOf(c.before) !== typeOf(c.after)}<span class="type">{typeOf(c.before)} → {typeOf(c.after)}</span>{/if}</td>
-								<td class="v del">{#if c.kind !== 'added'}<code>{preview(c.before)}</code>{/if}</td>
-								<td class="v add">{#if c.kind !== 'removed'}<code>{preview(c.after)}</code>{/if}</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+			<table>
+				<thead><tr><th>Path</th><th>Change</th><th>Before</th><th>After</th></tr></thead>
+				<tbody>
+					{#each shown as c (c.path + c.kind)}
+						<tr>
+							<td class="path"><code>{c.path}</code></td>
+							<td><span class="badge {c.kind}">{c.kind}</span>{#if c.kind === 'changed' && typeOf(c.before) !== typeOf(c.after)}<span class="type">{typeOf(c.before)} → {typeOf(c.after)}</span>{/if}</td>
+							<td class="v del">{#if c.kind !== 'added'}<code>{preview(c.before)}</code>{/if}</td>
+							<td class="v add">{#if c.kind !== 'removed'}<code>{preview(c.after)}</code>{/if}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
 		{/if}
-	</section>
-{/if}
+	{/snippet}
 
-<div class="notes">
+	{#snippet notes()}
 	<p>
 		Objects are compared key by key, so the order of keys and the formatting don’t count as changes. Arrays are compared
 		position by position: inserting an item at the start shows every later item as changed. If the order of a list doesn’t
-		matter to you, turn on “Ignore the order of items in arrays”.
+		matter to you, turn on “Ignore array order”.
 	</p>
 	<p>
 		Paths use the <code>$.a.b[0]</code> style. The JSON Patch (RFC 6902) uses JSON Pointers and turns the original into the
 		changed document when applied in order. It isn’t offered when array order is ignored, since the indexes no longer line
 		up. <code>1</code> and <code>1.0</code> are the same number in JSON and count as equal.
 	</p>
-</div>
+	{/snippet}
+</CompareWorkspace>
 
 <style>
-	.io {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-		gap: 12px;
-		align-items: stretch;
-	}
-	.io > .card {
-		display: flex;
-		flex-direction: column;
-	}
-	.io :global(.code-edit textarea) {
-		min-height: 300px;
-	}
-	.io .notice {
-		margin: 0;
-		border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-	}
-	.swap {
-		align-self: center;
-		width: 36px;
-		padding: 0;
-	}
-	.bar {
-		margin: 16px 0 0;
-	}
-	.result {
-		margin-top: 20px;
-		overflow: hidden;
-	}
 	.filters {
 		display: flex;
 		flex-wrap: wrap;
@@ -181,12 +163,13 @@
 	}
 	.empty {
 		margin: 0;
-		padding: 20px 24px;
-		color: var(--muted);
+		padding: 16px 20px;
+		font-size: 13.5px;
+		color: var(--faint);
 	}
-	.scroll {
-		overflow: auto;
-		max-height: 600px;
+	.hint {
+		font-size: 12.5px;
+		color: var(--faint);
 	}
 	table {
 		width: 100%;
@@ -210,14 +193,11 @@
 	}
 	th:first-child,
 	td:first-child {
-		padding-left: 24px;
+		padding-left: 20px;
 	}
 	th:last-child,
 	td:last-child {
-		padding-right: 24px;
-	}
-	tbody tr:last-child td {
-		border-bottom: 0;
+		padding-right: 20px;
 	}
 	.path code,
 	.v code {
@@ -257,14 +237,5 @@
 		margin-top: 4px;
 		font-size: 12px;
 		color: var(--faint);
-	}
-	@media (max-width: 900px) {
-		.io {
-			grid-template-columns: 1fr;
-		}
-		.swap {
-			justify-self: center;
-			transform: rotate(90deg);
-		}
 	}
 </style>

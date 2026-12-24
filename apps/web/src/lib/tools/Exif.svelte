@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { comparePixels, formatLabel, iccName, readMetadata, setExif, stripMetadata, type MetaItem, type MetaReport } from '@concat/core';
-	import ImageDrop from '#lib/components/ImageDrop.svelte';
-	import ValueList from '#lib/components/ValueList.svelte';
+	import CanvasWorkspace from '#lib/components/CanvasWorkspace.svelte';
 	import { download } from '#lib/download.js';
 	import { decodeImage, formatBytes, readFile, baseName } from '#lib/image/client.js';
+	import { displayable } from '#lib/image/pipeline.js';
+	import { sampleExifJpeg } from '#lib/image/sample.js';
 
 	let file = $state<File | null>(null);
 	let bytes = $state.raw<Uint8Array<ArrayBuffer> | null>(null);
@@ -25,10 +26,13 @@
 		error = readError = '';
 		result = null;
 		const f = files[0];
+		if (!f) return;
 		try {
 			const b = await readFile(f);
 			file = f;
 			bytes = b;
+			if (url) URL.revokeObjectURL(url);
+			url = URL.createObjectURL(f);
 			try {
 				report = readMetadata(b);
 			} catch (e) {
@@ -171,120 +175,157 @@
 	}
 
 	const osm = $derived(gps ? `https://www.openstreetmap.org/?mlat=${gps.latitude.toFixed(6)}&mlon=${gps.longitude.toFixed(6)}#map=16/${gps.latitude.toFixed(5)}/${gps.longitude.toFixed(5)}` : '');
+
+	let url = $state('');
+	let stageWidth = $state(0);
+	let stageHeight = $state(0);
+	const canShow = $derived(!!report && displayable(report.format));
+	const blockBytes = $derived(report ? report.items.reduce((n, i) => n + i.size, 0) : 0);
+
+	async function sample() {
+		error = '';
+		open([await sampleExifJpeg()]);
+	}
 </script>
 
-<ImageDrop onfiles={open} compact={!!file} title={file ? 'Open another image' : 'Choose a photo or image, drop it here, or paste'} />
-{#if error}<p class="notice is-error" role="alert">{error}</p>{/if}
+{#snippet kv(rows: { name: string; value: string; note?: string }[])}
+	<dl class="kv">
+		{#each rows as r (r.name)}
+			<dt>{r.name}{#if r.note}<small>{r.note}</small>{/if}</dt>
+			<dd>{r.value}</dd>
+		{/each}
+	</dl>
+{/snippet}
 
-{#if file && bytes}
-	<div class="layout">
-		<div class="col">
-			<section class="card" aria-labelledby="ex-sum">
-				<div class="card-head">
-					<h2 class="card-title" id="ex-sum">{file.name}</h2>
-					<span class="hint">{report ? formatLabel[report.format] : 'Unknown format'} · {formatBytes(bytes.length)}</span>
-				</div>
+<CanvasWorkspace
+	id="exif"
+	name="EXIF viewer"
+	loaded={!!(file && bytes)}
+	{error}
+	onfiles={open}
+	onsample={sample}
+	emptyTitle="Choose a photo or image, drop it here, or paste"
+	emptyHint="Its metadata is read in this tab and never uploaded."
+	sideWidth={460}
+	bind:stageWidth
+	bind:stageHeight
+>
+	{#snippet actions()}
+		<button type="button" class="ws-mb" onclick={() => strip(false)} disabled={working || !report?.editable} title={report?.editable ? 'Download a copy without metadata' : 'Removing works for JPEG, PNG and WebP'}>
+			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M5 4.5l.5 8.5h5l.5-8.5" /></svg>
+			Remove all
+		</button>
+		<button type="button" class="ws-mb" onclick={() => strip(true)} disabled={working || !report?.editable || !report?.hasGps} title={report?.hasGps ? 'Download a copy without the GPS position' : 'This file has no location'}>
+			Remove location
+		</button>
+	{/snippet}
+
+	{#snippet options()}
+		{#if report?.editable}
+			<label class="switch"><input type="checkbox" bind:checked={keepIcc} /> Keep colour profile</label>
+			<label class="switch"><input type="checkbox" bind:checked={keepOrientation} /> Keep rotation</label>
+		{/if}
+	{/snippet}
+
+	{#snippet stage()}
+		{#if url && canShow}
+			<img class="photo" src={url} alt={file?.name ?? 'Image'} style:max-width="{stageWidth}px" style:max-height="{stageHeight}px" />
+		{:else}
+			<p class="stage-msg">The browser can’t show {report ? formatLabel[report.format] : 'this format'} here, but its metadata is read on the right.</p>
+		{/if}
+	{/snippet}
+
+	{#snippet side()}
+		{#if file && bytes}
+			{#if result}
+				<section class="side-section done" aria-labelledby="ex-done" aria-live="polite">
+					<div class="sec-head">
+						<h2 id="ex-done">Downloaded</h2>
+						<button type="button" class="ws-link" onclick={() => (result = null)}>Dismiss</button>
+					</div>
+					<p class="ok">{result.name} · {formatBytes(result.size)}</p>
+					<p class="ok">{result.verified}</p>
+					{#if result.removed.length}<p class="help">Removed: {result.removed.map((r) => r.label).join(', ')}.</p>{/if}
+					<p class="help">Left in the file: {result.remaining.length ? result.remaining.map((r) => r.label).join(', ') : 'nothing'}.</p>
+				</section>
+			{/if}
+
+			<section class="side-section" aria-labelledby="ex-sum">
+				<h2 id="ex-sum">Summary</h2>
 				{#if summary.length}
-					<ValueList rows={summary} />
+					{@render kv(summary)}
 				{:else}
-					<p class="empty">No camera details found.</p>
+					<p class="help">No camera details found.</p>
 				{/if}
 				{#if gps}
 					<div class="gps">
 						<strong>This file shows where it was taken.</strong>
 						<span>Anyone you send the original to can read the location.</span>
-						<a class="btn quiet" href={osm} target="_blank" rel="noopener noreferrer">View on OpenStreetMap ↗</a>
+						<a class="ws-link" href={osm} target="_blank" rel="noopener noreferrer">View on OpenStreetMap ↗</a>
 					</div>
 				{/if}
 			</section>
 
 			{#if report}
-				<section class="card" aria-labelledby="ex-blocks">
-					<div class="card-head">
-						<h2 class="card-title" id="ex-blocks">Metadata blocks</h2>
-						<span class="hint">{report.items.length ? `${formatBytes(report.items.reduce((n, i) => n + i.size, 0))} in total` : 'none'}</span>
-					</div>
+				<section class="side-section" aria-labelledby="ex-blocks">
+					<h2 id="ex-blocks">Metadata blocks <span class="dim">{report.items.length ? formatBytes(blockBytes) : 'none'}</span></h2>
 					{#if report.items.length}
-						<ValueList rows={report.items.map((i) => ({ name: i.label, value: formatBytes(i.size), note: i.kind === 'ICC' && report?.icc ? iccName(report.icc) : undefined }))} />
+						{@render kv(report.items.map((i) => ({ name: i.label, value: formatBytes(i.size), note: i.kind === 'ICC' && report?.icc ? iccName(report.icc) : undefined })))}
 					{:else}
-						<p class="empty">No metadata blocks. Only the image itself is in this file.</p>
+						<p class="help">No metadata blocks. Only the image itself is in this file.</p>
+					{/if}
+					{#if !report.editable}
+						<p class="help">Removing metadata without re-encoding works for JPEG, PNG and WebP. For {formatLabel[report.format]}, use the Image converter, which leaves metadata out unless you ask to keep it.</p>
 					{/if}
 				</section>
 			{:else if readError}
-				<p class="notice">{readError}</p>
+				<section class="side-section"><p class="help">{readError}</p></section>
 			{/if}
 
-			{#each groups as g (g.id)}
-				<details class="card group">
-					<summary class="card-head"><h2 class="card-title">{g.name}</h2><span class="hint">{g.rows.length} {g.rows.length === 1 ? 'field' : 'fields'}</span></summary>
-					<ValueList rows={g.rows} />
-				</details>
-			{/each}
-		</div>
-
-		<div class="col side">
-			<section class="card" aria-labelledby="ex-strip">
-				<div class="card-head"><h2 class="card-title" id="ex-strip">Remove</h2></div>
-				<div class="card-body stack">
-					{#if report?.editable}
-						<label class="switch"><input type="checkbox" bind:checked={keepIcc} /> Keep the colour profile</label>
-						<label class="switch"><input type="checkbox" bind:checked={keepOrientation} /> Keep the rotation (orientation only)</label>
-						<button type="button" class="btn primary" onclick={() => strip(false)} disabled={working}>Remove all metadata</button>
-						<button type="button" class="btn" onclick={() => strip(true)} disabled={working || !report.hasGps}>Remove only the location</button>
-						<p class="field-help">The compressed image data is copied unchanged, so quality and pixels stay exactly the same.</p>
-					{:else}
-						<p class="field-help">
-							Removing metadata without re-encoding works for JPEG, PNG and WebP. For {report ? formatLabel[report.format] : 'this file'}, use the
-							Image converter, which leaves metadata out unless you ask to keep it.
-						</p>
-					{/if}
-				</div>
-			</section>
+			{#if groups.length}
+				<section class="side-section" aria-labelledby="ex-all">
+					<h2 id="ex-all">All fields</h2>
+					{#each groups as g (g.id)}
+						<details class="group">
+							<summary>{g.name} <span class="dim">{g.rows.length}</span></summary>
+							{@render kv(g.rows)}
+						</details>
+					{/each}
+				</section>
+			{/if}
 
 			{#if report?.editable}
-				<section class="card" aria-labelledby="ex-edit">
-					<div class="card-head"><h2 class="card-title" id="ex-edit">Edit</h2></div>
-					<div class="card-body stack">
-						<div class="field">
-							<label class="field-label" for="ex-artist">Artist</label>
-							<input id="ex-artist" class="input" bind:value={edit.artist} />
-						</div>
-						<div class="field">
-							<label class="field-label" for="ex-copy">Copyright</label>
-							<input id="ex-copy" class="input" bind:value={edit.copyright} placeholder="© 2026 Name" />
-						</div>
-						<div class="field">
-							<label class="field-label" for="ex-desc">Description</label>
-							<input id="ex-desc" class="input" bind:value={edit.description} />
-						</div>
-						<div class="field">
-							<label class="field-label" for="ex-date">Date taken</label>
-							<input id="ex-date" class="input" type="datetime-local" step="1" bind:value={edit.taken} />
-						</div>
-						<button type="button" class="btn" onclick={saveEdits} disabled={working}>Save a copy with these values</button>
-						<p class="field-help">Editing rewrites the EXIF block. Camera maker notes are dropped because their internal offsets wouldn’t survive the rewrite.</p>
+				<section class="side-section" aria-labelledby="ex-edit">
+					<h2 id="ex-edit">Edit</h2>
+					<div class="two">
+						<label class="side-field"><span>Artist</span><input id="ex-artist" class="ws-input" bind:value={edit.artist} /></label>
+						<label class="side-field"><span>Copyright</span><input id="ex-copy" class="ws-input" bind:value={edit.copyright} placeholder="© 2026 Name" /></label>
 					</div>
+					<label class="side-field"><span>Description</span><input id="ex-desc" class="ws-input" bind:value={edit.description} /></label>
+					<label class="side-field"><span>Date taken</span><input id="ex-date" class="ws-input" type="datetime-local" step="1" bind:value={edit.taken} /></label>
+					<button type="button" class="btn" onclick={saveEdits} disabled={working}>Save a copy with these values</button>
+					<p class="help">Editing rewrites the EXIF block. Camera maker notes are dropped because their internal offsets wouldn’t survive the rewrite.</p>
 				</section>
 			{/if}
+		{/if}
+	{/snippet}
 
-			{#if result}
-				<section class="card" aria-labelledby="ex-done" aria-live="polite">
-					<div class="card-head"><h2 class="card-title" id="ex-done">Downloaded</h2><span class="hint">{formatBytes(result.size)}</span></div>
-					<div class="card-body stack">
-						<p class="ok">{result.name}</p>
-						<p class="ok">{result.verified}</p>
-						{#if result.removed.length}
-							<p class="field-help">Removed: {result.removed.map((r) => r.label).join(', ')}.</p>
-						{/if}
-						<p class="field-help">Left in the file: {result.remaining.length ? result.remaining.map((r) => r.label).join(', ') : 'nothing'}.</p>
-					</div>
-				</section>
-			{/if}
-		</div>
-	</div>
-{/if}
+	{#snippet status()}
+		{#if file && bytes}
+			<span class="ws-file">{file.name}</span>
+			<span class="ws-counts">
+				<span>{report ? formatLabel[report.format] : 'Unknown format'}</span>
+				<span>{formatBytes(bytes.length)}</span>
+				{#if report}<span>{report.items.length} {report.items.length === 1 ? 'block' : 'blocks'}{report.items.length ? ` · ${formatBytes(blockBytes)}` : ''}</span>{/if}
+			</span>
+			{#if gps}<span class="ws-note warn">Has a GPS location</span>{/if}
+			{#if working}<span class="ws-note">Working…</span>{/if}
+		{:else}
+			<span>No image open</span>
+		{/if}
+	{/snippet}
 
-<div class="notes">
+	{#snippet notes()}
 	<p>
 		Photos from phones and cameras usually carry the camera model, the date and time, and often the exact place they were
 		taken. Some phones also add a second picture or depth map after the end of the JPEG. Everything listed here is read
@@ -296,68 +337,133 @@
 		when it repeats the coordinates. Reading works for JPEG, PNG, WebP, HEIC, AVIF and TIFF; removing and editing for
 		JPEG, PNG and WebP.
 	</p>
-</div>
+	{/snippet}
+</CanvasWorkspace>
 
 <style>
-	.layout {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 340px;
-		gap: 20px;
-		align-items: start;
-		margin-top: 20px;
+	.photo {
+		display: block;
+		object-fit: contain;
+		box-shadow: 0 8px 30px -12px rgb(0 0 0 / 0.35);
 	}
-	.col {
-		display: flex;
-		flex-direction: column;
-		gap: 20px;
-		min-width: 0;
-	}
-	.stack {
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-	}
-	.empty {
+	.stage-msg {
+		max-width: 420px;
 		margin: 0;
-		padding: 20px 24px;
+		font-size: 14px;
+		text-align: center;
+		color: var(--muted);
+	}
+	.side-section > h2 .dim,
+	.dim {
+		margin-left: 4px;
+		font-family: var(--font-mono);
+		font-weight: 400;
+		letter-spacing: 0;
+		text-transform: none;
 		color: var(--faint);
+	}
+	.sec-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		font-size: 13px;
+	}
+	.sec-head h2 {
+		margin: 0;
+		font-size: 12.5px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	/* Name on the left, value on the right; long values wrap. */
+	.kv {
+		display: grid;
+		grid-template-columns: minmax(96px, 38%) minmax(0, 1fr);
+		gap: 6px 14px;
+		margin: 0;
+		font-size: 13px;
+	}
+	.kv dt {
+		display: flex;
+		flex-direction: column;
+		color: var(--muted);
+	}
+	.kv dt small {
+		font-size: 11.5px;
+		color: var(--faint);
+	}
+	.kv dd {
+		margin: 0;
+		font-family: var(--font-mono);
+		font-size: 12.5px;
+		overflow-wrap: anywhere;
+		user-select: all;
 	}
 	.gps {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px 12px;
-		padding: 14px 24px;
-		border-top: 1px solid var(--line);
+		flex-direction: column;
+		gap: 4px;
+		padding: 10px 12px;
+		border-radius: var(--radius-sm);
 		background: var(--danger-soft);
-		font-size: 13.5px;
-		border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+		font-size: 13px;
 	}
 	.gps strong {
 		color: var(--danger);
 	}
 	.gps a {
-		margin-left: auto;
+		align-self: flex-start;
+		margin-left: -4px;
 	}
 	.group summary {
+		padding: 6px 0;
+		font-size: 13.5px;
+		font-weight: 500;
 		cursor: pointer;
-		list-style: none;
 	}
-	.group summary::-webkit-details-marker {
-		display: none;
+	.group[open] summary {
+		margin-bottom: 6px;
 	}
-	.group:not([open]) summary {
-		border-bottom: 0;
+	.group + .group {
+		border-top: 1px solid var(--line);
+	}
+	.two {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 12px;
+	}
+	.side-field {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		min-width: 0;
+		font-size: 12.5px;
+		color: var(--muted);
+	}
+	.side-field input {
+		width: 100%;
+		min-width: 0;
+	}
+	.help {
+		margin: 0;
+		font-size: 12.5px;
+		line-height: 1.5;
+		color: var(--faint);
+	}
+	.done {
+		background: color-mix(in srgb, #30a46c 6%, transparent);
 	}
 	.ok {
 		margin: 0;
-		font-size: 13.5px;
+		font-size: 13px;
 		color: var(--success);
 		overflow-wrap: anywhere;
 	}
-	@media (max-width: 1100px) {
-		.layout {
-			grid-template-columns: 1fr;
-		}
+	.warn {
+		color: var(--danger);
+	}
+	.switch {
+		font-size: 13.5px;
 	}
 </style>

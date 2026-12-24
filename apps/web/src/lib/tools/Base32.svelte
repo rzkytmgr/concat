@@ -50,56 +50,56 @@
 
 <TextTransform
 	id="b32"
+	name="Base32 and Base58"
 	{transform}
 	inputLabel={direction === 'encode' ? (bytesAs === 'hex' ? 'Hex bytes' : 'Text') : 'Encoded'}
 	outputLabel={direction === 'encode' ? 'Encoded' : bytesAs === 'hex' ? 'Hex bytes' : 'Text'}
-	monoOutput
 	placeholder={direction === 'encode' ? (bytesAs === 'hex' ? '48 65 6c 6c 6f' : 'Hello') : scheme.startsWith('b58') ? '9Ajdvzr' : 'JBSWY3DP'}
+	okLabel={direction === 'encode' ? 'Encoded' : 'Decoded'}
 >
-	{#snippet options()}
-		<div class="fields">
-			<div class="field">
-				<label class="field-label" for="b32-scheme">Encoding</label>
-				<Dropdown
-					id="b32-scheme"
-					label="Encoding"
-					variant="field"
-					bind:value={scheme}
-					options={[
-						{ value: 'rfc4648', label: 'Base32', note: 'RFC 4648, A–Z 2–7' },
-						{ value: 'hex', label: 'Base32hex', note: '0–9 A–V, sorts like the bytes' },
-						{ value: 'crockford', label: 'Crockford Base32', note: 'No I, L, O, U' },
-						{ value: 'b58', label: 'Base58', note: 'Bitcoin alphabet' },
-						{ value: 'b58check', label: 'Base58Check', note: 'With a 4-byte checksum' }
-					]}
-				/>
-			</div>
-			<div class="field">
-				<span class="field-label">Direction</span>
-				<Segmented
-					label="Direction"
-					bind:value={direction}
-					options={[
-						{ value: 'encode', label: 'Encode' },
-						{ value: 'decode', label: 'Decode' }
-					]}
-				/>
-			</div>
-			<div class="field">
-				<span class="field-label">{direction === 'encode' ? 'Input is' : 'Show result as'}</span>
-				<Segmented
-					label={direction === 'encode' ? 'Input is' : 'Show result as'}
-					bind:value={bytesAs}
-					options={[
-						{ value: 'text', label: 'Text' },
-						{ value: 'hex', label: 'Hex' }
-					]}
-				/>
-			</div>
-			{#if isB32 && scheme !== 'crockford' && direction === 'encode'}
-				<label class="switch pad"><input type="checkbox" bind:checked={pad} /> Pad with =</label>
-			{/if}
-		</div>
+	{#snippet toolbar()}
+		<span class="ws-field">
+			Encoding
+			<Dropdown
+				id="b32-scheme"
+				label="Encoding"
+				bind:value={scheme}
+				options={[
+					{ value: 'rfc4648', label: 'Base32', note: 'RFC 4648, A–Z 2–7' },
+					{ value: 'hex', label: 'Base32hex', note: '0–9 A–V, sorts like the bytes' },
+					{ value: 'crockford', label: 'Crockford Base32', note: 'No I, L, O, U' },
+					{ value: 'b58', label: 'Base58', note: 'Bitcoin alphabet' },
+					{ value: 'b58check', label: 'Base58Check', note: 'With a 4-byte checksum' }
+				]}
+			/>
+		</span>
+		<span class="ws-field">
+			Direction
+			<Segmented
+				label="Direction"
+				size="sm"
+				bind:value={direction}
+				options={[
+					{ value: 'encode', label: 'Encode' },
+					{ value: 'decode', label: 'Decode' }
+				]}
+			/>
+		</span>
+		<span class="ws-field">
+			{direction === 'encode' ? 'Input is' : 'Show result as'}
+			<Segmented
+				label={direction === 'encode' ? 'Input is' : 'Show result as'}
+				size="sm"
+				bind:value={bytesAs}
+				options={[
+					{ value: 'text', label: 'Text' },
+					{ value: 'hex', label: 'Hex' }
+				]}
+			/>
+		</span>
+		{#if isB32 && scheme !== 'crockford' && direction === 'encode'}
+			<label class="switch"><input type="checkbox" bind:checked={pad} /> Pad with =</label>
+		{/if}
 	{/snippet}
 	{#snippet footer()}
 		<p>
@@ -116,12 +116,3 @@
 		</p>
 	{/snippet}
 </TextTransform>
-
-<style>
-	.fields {
-		align-items: flex-end;
-	}
-	.pad {
-		padding-bottom: 8px;
-	}
-</style>

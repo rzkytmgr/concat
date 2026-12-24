@@ -9,8 +9,8 @@
 		utf8Decode,
 		utf8Encode
 	} from '@concat/core';
-	import CopyButton from '#lib/components/CopyButton.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
+	import Workspace from '#lib/components/Workspace.svelte';
 
 	type Mode = 'encrypt' | 'decrypt';
 
@@ -67,110 +67,85 @@
 		}
 	}
 
+	// Ctrl+Enter runs from anywhere on the page, the editor included.
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
 			e.preventDefault();
 			go();
 		}
 	}
+
+	const result = $derived({ output, error });
+	const verb = $derived(encrypting ? 'Encrypt' : 'Decrypt');
 </script>
 
-<div class="toolbar">
-	<Segmented
-		label="Mode"
-		bind:value={mode}
-		options={[
-			{ value: 'encrypt', label: 'Encrypt' },
-			{ value: 'decrypt', label: 'Decrypt' }
-		]}
-	/>
-</div>
+<svelte:window {onkeydown} />
 
-<div class="layout">
-	<div class="card">
-		<div class="card-body fields">
-			<div class="field grow">
-				<label class="field-label" for="aes-pw">Password</label>
-				<div class="pw">
-					<input
-						id="aes-pw"
-						class="input"
-						type={showPassword ? 'text' : 'password'}
-						bind:value={password}
-						autocomplete={encrypting ? 'new-password' : 'current-password'}
-						spellcheck="false"
-						{onkeydown}
-					/>
-					<button type="button" class="btn quiet" onclick={() => (showPassword = !showPassword)} aria-pressed={showPassword}>
-						{showPassword ? 'Hide' : 'Show'}
-					</button>
-				</div>
-			</div>
-			{#if encrypting}
-				<div class="field iter">
-					<label class="field-label" for="aes-iter">PBKDF2 iterations</label>
-					<input id="aes-iter" class="input" type="number" min="1" step="1000" bind:value={iterations} />
-				</div>
-			{:else if storedIterations}
-				<p class="field-help stored">Uses {storedIterations.toLocaleString()} PBKDF2 iterations, read from the ciphertext.</p>
-			{/if}
-		</div>
-	</div>
+<Workspace
+	id="aes"
+	name="AES-GCM encryption"
+	bind:input
+	{result}
+	{busy}
+	inputLabel={encrypting ? 'Plaintext' : 'Ciphertext'}
+	outputLabel={encrypting ? 'Ciphertext' : 'Plaintext'}
+	placeholder={encrypting ? 'The text you want to protect. Drop a file or press Ctrl+O' : 'Paste Base64 produced by this tool'}
+	outputPlaceholder={busy ? 'Deriving the key…' : `Press ${verb} (Ctrl+Enter) to see the result`}
+	accept="text/*,.txt"
+	saveName={(base) => `${base}.${encrypting ? 'encrypted' : 'decrypted'}.txt`}
+	wrapLines
+	sample={encrypting ? 'Meet at the north entrance at 7. Bring the blue folder.' : undefined}
+	okLabel={`${encrypting ? 'Encrypted' : 'Decrypted'} in ${Math.round(took)} ms`}
+	idleLabel={!password ? 'Enter a password' : input ? `Ready to ${verb.toLowerCase()}` : 'Waiting for input'}
+	errorLabel={encrypting ? 'Could not encrypt' : 'Could not decrypt'}
+>
+	{#snippet options()}
+		<Segmented
+			label="Mode"
+			size="sm"
+			bind:value={mode}
+			options={[
+				{ value: 'encrypt', label: 'Encrypt' },
+				{ value: 'decrypt', label: 'Decrypt' }
+			]}
+		/>
+	{/snippet}
 
-	<div class="io">
-		<div class="card">
-			<div class="card-head">
-				<label class="card-title" for="aes-in">{encrypting ? 'Plaintext' : 'Ciphertext'}</label>
-				<div class="card-actions">
-					<button type="button" class="btn quiet" onclick={() => (input = '')} disabled={!input}>Clear</button>
-				</div>
-			</div>
-			<textarea
-				id="aes-in"
-				class="editor"
-				class:is-data={!encrypting}
-				bind:value={input}
-				spellcheck="false"
-				{onkeydown}
-				placeholder={encrypting ? 'The text you want to protect' : 'Paste Base64 produced by this tool'}
-			></textarea>
-			<div class="run">
-				<button type="button" class="btn primary" onclick={go} disabled={!input || !password || busy}>
-					{busy ? (encrypting ? 'Encrypting…' : 'Decrypting…') : encrypting ? 'Encrypt' : 'Decrypt'}
-				</button>
-				<span class="hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
-			</div>
-		</div>
-
-		<div class="card">
-			<div class="card-head">
-				<label class="card-title" for="aes-out">{encrypting ? 'Ciphertext' : 'Plaintext'}</label>
-				{#if output}<span class="hint">took {Math.round(took)} ms</span>{/if}
-				<div class="card-actions">
-					<CopyButton value={output} label="Copy result" />
-				</div>
-			</div>
-			{#if error}
-				<p class="notice is-error" role="alert">
-					<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 5v3.5M8 11h.01" /></svg>
-					{error}
-				</p>
-			{:else}
-				<textarea
-					id="aes-out"
-					class="editor"
-					class:is-data={encrypting}
-					value={output}
-					readonly
+	{#snippet toolbar()}
+		<div class="ws-row">
+			<label class="ws-field" for="aes-pw">Password</label>
+			<span class="pw">
+				<input
+					id="aes-pw"
+					class="ws-input"
+					type={showPassword ? 'text' : 'password'}
+					bind:value={password}
+					autocomplete={encrypting ? 'new-password' : 'current-password'}
 					spellcheck="false"
-					placeholder={busy ? 'Deriving the key…' : 'Press the button to see the result'}
-				></textarea>
+				/>
+				<button type="button" class="ws-mb" onclick={() => (showPassword = !showPassword)} aria-pressed={showPassword}>
+					{showPassword ? 'Hide' : 'Show'}
+				</button>
+			</span>
+			{#if encrypting}
+				<label class="ws-field">
+					PBKDF2 iterations
+					<input id="aes-iter" class="ws-input iter" type="number" min="1" step="1000" bind:value={iterations} />
+				</label>
+			{:else if storedIterations}
+				<span class="stored">{storedIterations.toLocaleString()} PBKDF2 iterations, read from the ciphertext</span>
 			{/if}
+			<button type="button" class="btn primary run" onclick={go} disabled={!input || !password || busy} title="Ctrl+Enter">
+				{busy ? (encrypting ? 'Encrypting…' : 'Decrypting…') : verb}
+			</button>
 		</div>
-	</div>
-</div>
+	{/snippet}
 
-<div class="notes">
+	{#snippet outputTools()}
+		{#if output}<span class="took">took {Math.round(took)} ms</span>{/if}
+	{/snippet}
+
+	{#snippet notes()}
 	<h2>How it works</h2>
 	<p>
 		The password goes through PBKDF2-HMAC-SHA256 with a random 16-byte salt to make a 256-bit AES key. The text is then
@@ -186,66 +161,35 @@
 		The default of {DEFAULT_PBKDF2_ITERATIONS.toLocaleString()} iterations follows OWASP's current guidance for PBKDF2-SHA256.
 		Lowering it makes guessing a weak password cheaper. A long passphrase matters more than the count.
 	</p>
-</div>
+	{/snippet}
+</Workspace>
 
 <style>
-	.layout {
-		display: flex;
-		flex-direction: column;
-		gap: 20px;
-	}
 	.pw {
-		display: flex;
-		gap: 8px;
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		margin-left: -14px;
 	}
-	.pw .btn {
-		height: 40px;
+	.pw input {
+		width: 280px;
 	}
 	.iter {
-		width: 180px;
+		width: 110px;
 	}
 	.stored {
-		margin: 0 0 10px;
-	}
-	.io {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 20px;
-		align-items: stretch;
-	}
-	.io > .card {
-		display: flex;
-		flex-direction: column;
-	}
-	.editor {
-		flex: 1;
-		min-height: 280px;
-		border-radius: 0;
+		font-size: 13px;
+		color: var(--faint);
 	}
 	.run {
-		display: flex;
-		align-items: center;
-		gap: 14px;
-		padding: 14px 24px;
-		border-top: 1px solid var(--line);
+		height: 30px;
+		margin-left: auto;
+		padding: 0 16px;
+		font-size: 13.5px;
 	}
-	@media (max-width: 1100px) {
-		.io {
-			grid-template-columns: 1fr;
-		}
-		.editor {
-			min-height: 200px;
-		}
-	}
-	@media (max-width: 640px) {
-		.iter {
-			width: 100%;
-		}
-		.run {
-			padding: 12px 18px;
-		}
-		.run .hint {
-			display: none;
-		}
+	.took {
+		margin-left: auto;
+		font-size: 12.5px;
+		color: var(--faint);
 	}
 </style>

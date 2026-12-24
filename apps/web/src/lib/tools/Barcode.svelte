@@ -84,56 +84,84 @@
 	}
 </script>
 
-<div class="layout">
-	<section class="card" aria-labelledby="bc-opts">
-		<div class="card-head"><h2 class="card-title" id="bc-opts">Barcode</h2></div>
-		<div class="card-body form">
-			<div class="field">
-				<label class="field-label" for="bc-format">Type</label>
-				<Dropdown id="bc-format" variant="field" label="Type" value={format} onchange={(v) => pick(v)} options={formats.map((f) => ({ value: f.id, label: f.name }))} />
-				<span class="field-help">{info.hint}</span>
-			</div>
-			<div class="field">
-				<label class="field-label" for="bc-value">Value</label>
-				<input id="bc-value" class="input is-data" bind:value spellcheck="false" autocomplete="off" />
-			</div>
-			<div class="two">
-				<div class="field">
-					<label class="field-label" for="bc-w">Bar width (px)</label>
-					<input id="bc-w" class="input" type="number" min="1" max="6" bind:value={barWidth} />
-				</div>
-				<div class="field">
-					<label class="field-label" for="bc-h">Height (px)</label>
-					<input id="bc-h" class="input" type="number" min="20" max="300" bind:value={height} />
-				</div>
-			</div>
-			<div class="two">
-				<ColorField id="bc-fg" label="Bars" bind:value={fg} />
-				<ColorField id="bc-bg" label="Background" bind:value={bg} />
-			</div>
-			<label class="switch"><input type="checkbox" bind:checked={showText} /> Show the value under the bars</label>
+<div class="ws">
+	<div class="ws-menubar" role="toolbar" aria-label="Barcode generator">
+		<div class="ws-group">
+			<button type="button" class="ws-mb" onclick={() => download('barcode.svg', markup, 'image/svg+xml')} disabled={!markup || !valid} title="Download as SVG, sharp at any size">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+				Save SVG
+			</button>
+			<button type="button" class="ws-mb" onclick={savePng} disabled={!markup || !valid} title="Download as PNG at 3× size">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+				Save PNG
+			</button>
+			<span class="ws-sep" aria-hidden="true"></span>
+			<button type="button" class="ws-mb" onclick={() => (value = info.sample)} title="Put a valid example for this type in the value">Sample</button>
 		</div>
-	</section>
+		<div class="ws-group ws-options">
+			<span class="opt-label" aria-hidden="true">Type</span>
+			<Dropdown id="bc-format" label="Type" value={format} onchange={(v) => pick(v)} options={formats.map((f) => ({ value: f.id, label: f.name }))} />
+		</div>
+	</div>
 
-	<section class="card preview" aria-labelledby="bc-prev">
-		<div class="card-head"><h2 class="card-title" id="bc-prev">Preview</h2></div>
-		<div class="card-body">
+	<div class="body">
+		<section class="ws-pane stage" aria-labelledby="bc-prev">
+			<h2 class="sr" id="bc-prev">Preview</h2>
 			<div class="img" class:hidden={!valid}>
 				<svg bind:this={holder} role="img" aria-label="Barcode for {value}"></svg>
 			</div>
 			{#if !valid}
-				<p class="notice is-error" role="alert">“{value}” can’t be encoded as {info.name}. {info.hint}</p>
-			{:else}
-				<div class="actions">
-					<button type="button" class="btn" disabled={!markup} onclick={() => download('barcode.svg', markup, 'image/svg+xml')}>Download SVG</button>
-					<button type="button" class="btn" disabled={!markup} onclick={savePng}>Download PNG</button>
-				</div>
+				<p class="ws-alert" role="alert">“{value}” can’t be encoded as {info.name}. {info.hint}</p>
 			{/if}
-		</div>
-	</section>
+		</section>
+
+		<aside class="side ws-side" aria-label="Barcode settings">
+			<section class="side-section form" aria-labelledby="bc-val">
+				<h2 id="bc-val">{info.name}</h2>
+				<input id="bc-value" class="input is-data" bind:value spellcheck="false" autocomplete="off" aria-label="Value" />
+				<p class="help">{info.hint}</p>
+			</section>
+			<section class="side-section form" aria-labelledby="bc-size">
+				<h2 id="bc-size">Size</h2>
+				<div class="two">
+					<div class="field">
+						<label class="field-label" for="bc-w">Bar width (px)</label>
+						<input id="bc-w" class="input" type="number" min="1" max="6" bind:value={barWidth} />
+					</div>
+					<div class="field">
+						<label class="field-label" for="bc-h">Height (px)</label>
+						<input id="bc-h" class="input" type="number" min="20" max="300" bind:value={height} />
+					</div>
+				</div>
+				<label class="switch"><input type="checkbox" bind:checked={showText} /> Show the value under the bars</label>
+			</section>
+			<section class="side-section form" aria-labelledby="bc-color">
+				<h2 id="bc-color">Colors</h2>
+				<div class="two">
+					<ColorField id="bc-fg" label="Bars" bind:value={fg} />
+					<ColorField id="bc-bg" label="Background" bind:value={bg} />
+				</div>
+			</section>
+		</aside>
+	</div>
+
+	<footer class="ws-status">
+		<span class="ws-state" class:ok={valid && !!markup} class:bad={!valid}>
+			<span class="ws-dot" aria-hidden="true"></span>
+			{valid ? info.name : `Not valid ${info.name}`}
+		</span>
+		{#if valid && size.w}
+			<span class="ws-counts">
+				<span>{[...value].length} characters</span>
+				<span>{Math.round(size.w)} × {Math.round(size.h)} px</span>
+			</span>
+		{/if}
+		<span class="ws-local">Made in this tab · nothing is uploaded</span>
+	</footer>
 </div>
 
-<div class="notes">
+<div class="ws-notes">
+	<div class="notes">
 	<p>
 		Barcodes are drawn with <a href="https://github.com/lindell/JsBarcode" rel="noreferrer">JsBarcode</a>. For EAN, UPC
 		and ITF-14 you can leave off the last digit and the check digit is calculated; if you type it and it’s wrong, the
@@ -144,35 +172,43 @@
 		bars on a light background and some empty space on both sides, so keep the margin and test a print before ordering
 		thousands of labels.
 	</p>
+	</div>
 </div>
 
 <style>
-	.layout {
+	.ws-mb svg {
+		width: 15px;
+		height: 15px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.body {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+		grid-template-columns: minmax(0, 1fr) 360px;
+		flex: 1;
+		min-height: 0;
+	}
+	.stage {
+		align-items: center;
+		justify-content: center;
 		gap: 20px;
-		align-items: start;
+		padding: 32px;
+		overflow: auto;
+		background: repeating-conic-gradient(var(--well) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px;
 	}
-	h2 {
-		margin: 0;
-	}
-	.form {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-	}
-	.two {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 16px;
-	}
-	.preview {
-		position: sticky;
-		top: calc(var(--bar-h) + 20px);
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
 	}
 	.img {
 		display: flex;
-		justify-content: center;
+		max-width: 100%;
 		overflow-x: auto;
 	}
 	.img.hidden {
@@ -182,25 +218,37 @@
 		max-width: 100%;
 		height: auto;
 		border-radius: var(--radius-sm);
-		box-shadow: 0 0 0 1px var(--line);
+		box-shadow: 0 8px 30px -12px rgb(0 0 0 / 0.35);
 	}
-	.actions {
-		display: flex;
-		justify-content: center;
-		gap: 8px;
-		margin-top: 20px;
+	.stage .ws-alert {
+		max-width: 520px;
 	}
-	@media (max-width: 1000px) {
-		.layout {
-			grid-template-columns: 1fr;
+	.side {
+		border-left: 1px solid var(--line);
+		background: var(--card);
+	}
+	.form {
+		gap: 14px;
+	}
+	.two {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 12px;
+	}
+	.help {
+		margin: 0;
+		font-size: 12.5px;
+		line-height: 1.5;
+		color: var(--faint);
+	}
+	@media (max-width: 960px) {
+		.body {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: minmax(260px, 1fr) auto;
 		}
-		.preview {
-			position: static;
-		}
-	}
-	@media (max-width: 640px) {
-		.two {
-			grid-template-columns: 1fr;
+		.side {
+			border-left: 0;
+			border-top: 1px solid var(--line);
 		}
 	}
 </style>

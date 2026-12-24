@@ -39,12 +39,13 @@
 	.key {
 		display: flex;
 		align-items: center;
-		gap: 12px;
-		font-size: 14px;
+		gap: 8px;
+		font-size: 13px;
 		color: var(--muted);
 	}
 	.key .input {
-		width: 220px;
-		height: 36px;
+		width: 160px;
+		height: 30px;
+		font-size: 13px;
 	}
 </style>

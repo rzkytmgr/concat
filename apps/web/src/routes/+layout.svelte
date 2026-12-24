@@ -1,49 +1,47 @@
 <script lang="ts">
 	import '../app.css';
-	import { asset, resolve } from '$app/paths';
+	import '../workspace.css';
+	import { asset } from '$app/paths';
 	import { afterNavigate } from '$app/navigation';
-	import Sidebar from '#lib/components/Sidebar.svelte';
-	import { GOOGLE_VERIFICATION } from '#lib/site.js';
-	import Navbar from '#lib/components/Navbar.svelte';
+	import { GOOGLE_VERIFICATION, workspaceTools } from '#lib/site.js';
+	import { page } from '$app/state';
+	import Navbar, { type NavMenu } from '#lib/components/Navbar.svelte';
 	import CommandPalette from '#lib/components/CommandPalette.svelte';
+	import Footer from '#lib/components/Footer.svelte';
 	import { prefs } from '#lib/prefs.svelte.js';
 	import { onMount } from 'svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
-	let menuOpen = $state(false);
-	const close = () => (menuOpen = false);
+	// Workspace tools (an editor-style page) use the whole window width, navbar included.
+	const wide = $derived(page.status < 400 && !!page.params.slug && workspaceTools.has(page.params.slug));
+
+	let menu = $state<NavMenu>(null);
+	const close = () => (menu = null);
 
 	afterNavigate(close);
-
-	function setPanel(closed: boolean) {
-		const root = document.documentElement;
-		if (closed) root.dataset.sidebar = 'closed';
-		else delete root.dataset.sidebar;
-		try {
-			if (closed) localStorage.removeItem('sidebar');
-			else localStorage.setItem('sidebar', 'open');
-		} catch {
-		}
-	}
 
 	let paletteOpen = $state(false);
 	onMount(() => prefs.load());
 
 	function openSearch() {
+		menu = null;
 		const filter = document.querySelector<HTMLInputElement>('.filter input[type="search"]');
 		if (filter) {
 			filter.focus();
 			filter.select();
 			return;
 		}
-		menuOpen = false;
 		paletteOpen = true;
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') close();
+		if (e.key === 'Escape' && menu) {
+			const owners = document.querySelectorAll<HTMLElement>(`[aria-controls="${menu}-menu"]`);
+			close();
+			[...owners].find((el) => el.offsetParent)?.focus();
+		}
 		const typing = (e.target as HTMLElement).matches('input, textarea, select, [contenteditable]');
 		if (e.key === '/' && !typing && !paletteOpen) {
 			e.preventDefault();
@@ -54,11 +52,6 @@
 			if (paletteOpen) paletteOpen = false;
 			else openSearch();
 		}
-	}
-
-	function hide() {
-		if (matchMedia('(max-width: 960px)').matches) close();
-		else setPanel(true);
 	}
 </script>
 
@@ -76,62 +69,56 @@
 
 <CommandPalette bind:open={paletteOpen} />
 
-<div class="shell" class:menu-open={menuOpen}>
-	<aside class="aside">
-		<Sidebar onnavigate={close} onhide={hide} onexpand={() => setPanel(false)} />
-	</aside>
-	<button class="scrim" aria-label="Close menu" tabindex="-1" onclick={close}></button>
+{#if menu}
+	<button class="scrim" class:dim={menu === 'tools'} aria-label="Close menu" tabindex="-1" onclick={close}></button>
+{/if}
 
-	<div class="main">
-		<Navbar {menuOpen} onmenu={() => (menuOpen = true)} onsearch={openSearch} />
+<div class="shell" class:wide>
+	<Navbar bind:menu onsearch={openSearch} />
 
-		<main class="content">
-			<div class="inner">
-				{@render children()}
-			</div>
-		</main>
-	</div>
+	<main class="content" class:full={wide}>
+		<div class="inner">
+			{@render children()}
+		</div>
+	</main>
+
+	<Footer />
 </div>
 
 <style>
 	.shell {
-		--aside-w: 280px;
-		display: grid;
-		grid-template-columns: var(--aside-w) minmax(0, 1fr);
 		min-height: 100dvh;
-		transition: grid-template-columns 0.22s ease;
-	}
-	.aside {
-		position: sticky;
-		top: 0;
-		height: 100dvh;
-		overflow: hidden;
-	}
-	.aside > :global(nav) {
-		width: 280px;
 	}
 	.scrim {
-		display: none;
+		position: fixed;
+		inset: var(--bar-h) 0 0 0;
+		z-index: 4;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: default;
 	}
-	.main {
-		min-width: 0;
+	.scrim.dim {
+		background: rgb(20 18 12 / 0.22);
 	}
 
 	.content {
+		overflow-x: clip;
 		padding: 48px 64px 120px;
 	}
 	.inner {
-		max-width: 1120px;
+		max-width: var(--page-w);
 		margin: 0 auto;
 	}
-
-	@media (min-width: 961px) {
-		:global(html[data-sidebar='closed']) .shell {
-			--aside-w: 64px;
-		}
-		:global(html[data-sidebar='closed']) .aside > :global(nav) {
-			width: 64px;
-		}
+	.shell.wide {
+		--page-w: 100%;
+	}
+	/* The workspace runs edge to edge; the navbar keeps only a small inset to match it. */
+	.shell.wide :global(header.bar) {
+		padding-inline: 20px;
+	}
+	.content.full {
+		padding: 0;
 	}
 
 	@media (max-width: 1200px) {
@@ -141,37 +128,6 @@
 	}
 
 	@media (max-width: 960px) {
-		.shell {
-			grid-template-columns: 1fr;
-		}
-		.aside > :global(nav) {
-			width: 100%;
-		}
-		.aside {
-			position: fixed;
-			inset: 0 auto 0 0;
-			z-index: 20;
-			width: min(var(--aside-w), 86vw);
-			transform: translateX(-100%);
-			visibility: hidden;
-			transition:
-				transform 0.22s ease,
-				visibility 0s linear 0.22s;
-		}
-		.menu-open .aside {
-			transform: none;
-			visibility: visible;
-			box-shadow: 0 0 40px rgb(0 0 0 / 0.18);
-			transition: transform 0.22s ease;
-		}
-		.menu-open .scrim {
-			display: block;
-			position: fixed;
-			inset: 0;
-			z-index: 10;
-			border: 0;
-			background: rgb(20 18 12 / 0.35);
-		}
 		.content {
 			padding: 32px 20px 80px;
 		}

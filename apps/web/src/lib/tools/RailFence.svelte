@@ -52,13 +52,14 @@
 	.rails {
 		display: flex;
 		align-items: center;
-		gap: 12px;
-		font-size: 14px;
+		gap: 8px;
+		font-size: 13px;
 		color: var(--muted);
 	}
 	.rails .input {
-		width: 80px;
-		height: 36px;
+		width: 64px;
+		height: 30px;
+		font-size: 13px;
 	}
 	.zig {
 		display: grid;

@@ -6,7 +6,7 @@
 	const compute = (_alg: string, bytes: Uint8Array<ArrayBuffer>) => md5(bytes);
 </script>
 
-<DigestTool id="md5" {algorithms} {compute}>
+<DigestTool id="md5" name="MD5 hash" {algorithms} {compute}>
 	{#snippet footer()}
 		<p>
 			MD5 collisions can be produced in seconds on a laptop, so two different files can share a digest on purpose. Use it

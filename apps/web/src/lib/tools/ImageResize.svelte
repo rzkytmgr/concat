@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { applyOrientation, crop as cropPixels, formatLabel, type Pixels } from '@concat/core';
-	import ImageDrop from '#lib/components/ImageDrop.svelte';
+	import { untrack } from 'svelte';
+	import CanvasWorkspace from '#lib/components/CanvasWorkspace.svelte';
+	import Segmented from '#lib/components/Segmented.svelte';
 	import SaveImage from '#lib/components/SaveImage.svelte';
+	import { sampleFile } from '#lib/image/sample.js';
 	import { resizeImage } from '#lib/image/client.js';
 	import { loadSource, previewUrl } from '#lib/image/source.js';
 	import type { Decoded } from '#lib/image/types.js';
@@ -27,7 +30,9 @@
 	let lock = $state(true);
 
 	let img: HTMLImageElement | undefined = $state();
-	let shown = $state(0);
+	let stageWidth = $state(0);
+	let stageHeight = $state(0);
+	let saver: SaveImage | undefined = $state();
 
 	const ratios = [
 		{ id: 'free', label: 'Free' },
@@ -46,10 +51,18 @@
 		const [a, b] = ratio.split(':').map(Number);
 		return a / b;
 	});
-	const ds = $derived(base && shown ? shown / base.width : 1);
+	// Screen pixels per image pixel: the image fits the stage and is never shown larger than it is.
+	const ds = $derived(base && stageWidth && stageHeight ? Math.min(1, stageWidth / base.width, stageHeight / base.height) : 1);
+
+	// A new aspect ratio centres the largest frame of that shape; Free keeps the frame as it is.
+	$effect(() => {
+		void ratioValue;
+		untrack(applyRatio);
+	});
 
 	async function open(files: File[]) {
 		const f = files[0];
+		if (!f) return;
 		error = '';
 		loading = true;
 		try {
@@ -73,7 +86,22 @@
 		if (old) URL.revokeObjectURL(old);
 	}
 
-	const transform = (o: number) => base && setBase(applyOrientation(base, o));
+	// Rotating or flipping resets the frame; a chosen aspect ratio is put back on the new image.
+	async function transform(o: number) {
+		if (!base) return;
+		await setBase(applyOrientation(base, o));
+		applyRatio();
+	}
+
+	async function sample() {
+		open([await sampleFile()]);
+	}
+
+	function resetCrop() {
+		ratio = 'free';
+		if (base) rect = { x: 0, y: 0, w: base.width, h: base.height };
+		outW = outH = null;
+	}
 
 	function applyRatio() {
 		if (!base || !ratioValue) return;
@@ -191,136 +219,134 @@
 	const handles: Mode[] = $derived(ratioValue ? ['nw', 'ne', 'sw', 'se'] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']);
 </script>
 
-{#if !src || !base}
-	<ImageDrop onfiles={open} title={loading ? 'Opening…' : 'Choose an image, drop it here, or paste'} />
-	{#if error}<p class="notice is-error" role="alert">{error}</p>{/if}
-{:else}
-	<div class="layout">
-		<section class="card" aria-label="Image">
-			<div class="card-head">
-				<div class="tools">
-					<button type="button" class="btn quiet" onclick={() => transform(8)} title="Rotate left">⟲ Left</button>
-					<button type="button" class="btn quiet" onclick={() => transform(6)} title="Rotate right">⟳ Right</button>
-					<button type="button" class="btn quiet" onclick={() => transform(2)}>⇋ Flip</button>
-					<button type="button" class="btn quiet" onclick={() => transform(4)}>⇵ Flip</button>
-				</div>
-				<div class="card-actions">
-					<button type="button" class="btn quiet" onclick={() => ((src = null), (base = null))}>Open another</button>
-				</div>
-			</div>
-			<div class="stage">
+<CanvasWorkspace
+	id="resize"
+	name="Crop, resize and rotate"
+	loaded={!!(src && base)}
+	{error}
+	onfiles={open}
+	onsample={sample}
+	onsave={() => saver?.save()}
+	saveTitle="Save the image with the settings in the side panel (Ctrl+S)"
+	emptyTitle={loading ? 'Opening…' : 'Choose an image, drop it here, or paste one'}
+	emptyHint="It is edited in this tab and never uploaded."
+	bind:stageWidth
+	bind:stageHeight
+>
+	{#snippet actions()}
+		<button type="button" class="ws-mb" onclick={() => transform(8)} title="Rotate left">
+			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 7.5a5 5 0 1 1 1.4 3.6M3.5 3.5v4h4" /></svg>
+			<span class="sr">Rotate left</span>
+		</button>
+		<button type="button" class="ws-mb" onclick={() => transform(6)} title="Rotate right">
+			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 7.5a5 5 0 1 0-1.4 3.6M12.5 3.5v4h-4" /></svg>
+			<span class="sr">Rotate right</span>
+		</button>
+		<button type="button" class="ws-mb" onclick={() => transform(2)} title="Flip horizontally">Flip ↔</button>
+		<button type="button" class="ws-mb" onclick={() => transform(4)} title="Flip vertically">Flip ↕</button>
+		<button type="button" class="ws-mb" onclick={resetCrop} title="Put the frame back over the whole image">Reset</button>
+	{/snippet}
+
+	{#snippet options()}
+		<span class="opt-label" aria-hidden="true">Aspect</span>
+		<Segmented label="Aspect ratio" size="sm" bind:value={ratio} options={ratios.map((r) => ({ value: r.id, label: r.label }))} />
+	{/snippet}
+
+	{#snippet stage()}
+		{#if base}
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div class="frame" onpointerdown={(e) => down(e, 'new')} onpointermove={move} onpointerup={up} onpointercancel={up}>
+				<img bind:this={img} src={url} alt="Crop preview" draggable="false" style:width="{base.width * ds}px" style:height="{base.height * ds}px" />
+				<div class="shade" style:clip-path="polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0, {rect.x * ds}px {rect.y * ds}px, {rect.x * ds}px {(rect.y + rect.h) * ds}px, {(rect.x + rect.w) * ds}px {(rect.y + rect.h) * ds}px, {(rect.x + rect.w) * ds}px {rect.y * ds}px, {rect.x * ds}px {rect.y * ds}px)"></div>
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div class="frame" onpointerdown={(e) => down(e, 'new')} onpointermove={move} onpointerup={up} onpointercancel={up}>
-					<img bind:this={img} bind:clientWidth={shown} src={url} alt="Crop preview" draggable="false" />
-					<div class="shade" style:clip-path="polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0, {rect.x * ds}px {rect.y * ds}px, {rect.x * ds}px {(rect.y + rect.h) * ds}px, {(rect.x + rect.w) * ds}px {(rect.y + rect.h) * ds}px, {(rect.x + rect.w) * ds}px {rect.y * ds}px, {rect.x * ds}px {rect.y * ds}px)"></div>
-					<!-- svelte-ignore a11y_no_static_element_interactions -->
-					<div class="box" style:left="{rect.x * ds}px" style:top="{rect.y * ds}px" style:width="{rect.w * ds}px" style:height="{rect.h * ds}px" onpointerdown={(e) => down(e, 'move')}>
-						<span class="third v1"></span><span class="third v2"></span><span class="third h1"></span><span class="third h2"></span>
-						{#each handles as h (h)}
-							<!-- svelte-ignore a11y_no_static_element_interactions -->
-							<span class="handle {h}" onpointerdown={(e) => down(e, h)}></span>
-						{/each}
-					</div>
+				<div class="box" style:left="{rect.x * ds}px" style:top="{rect.y * ds}px" style:width="{rect.w * ds}px" style:height="{rect.h * ds}px" onpointerdown={(e) => down(e, 'move')}>
+					<span class="third v1"></span><span class="third v2"></span><span class="third h1"></span><span class="third h2"></span>
+					{#each handles as h (h)}
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<span class="handle {h}" onpointerdown={(e) => down(e, h)}></span>
+					{/each}
 				</div>
 			</div>
-			<p class="caption">
-				{file?.name} · {formatLabel[src.format]} · {base.width} × {base.height}. Drag the box or its handles, or drag on the image to start a new box.
-			</p>
-		</section>
+		{/if}
+	{/snippet}
 
-		<div class="side">
-			<section class="card" aria-labelledby="cr-crop">
-				<div class="card-head"><h2 class="card-title" id="cr-crop">Crop</h2></div>
-				<div class="card-body stack">
-					<div class="chips" role="radiogroup" aria-label="Aspect ratio">
-						{#each ratios as r (r.id)}
-							<button type="button" role="radio" aria-checked={ratio === r.id} class="chip" class:on={ratio === r.id} onclick={() => ((ratio = r.id), applyRatio())}>{r.label}</button>
-						{/each}
-					</div>
-					<div class="grid4">
-						{#each [['x', 'Left'], ['y', 'Top'], ['w', 'Width'], ['h', 'Height']] as [k, label] (k)}
-							<div class="field">
-								<label class="field-label" for="cr-{k}">{label}</label>
-								<input id="cr-{k}" class="input" type="number" min="0" value={rect[k as keyof Rect]} onchange={(e) => setField(k as keyof Rect, Number(e.currentTarget.value))} disabled={!!ratioValue && (k === 'w' || k === 'h')} />
-							</div>
-						{/each}
-					</div>
-					<button type="button" class="btn quiet" onclick={() => ((ratio = 'free'), base && (rect = { x: 0, y: 0, w: base.width, h: base.height }), (outW = outH = null))}>Reset crop</button>
+	{#snippet side()}
+		{#if src && base}
+			<section class="side-section" aria-labelledby="cr-crop">
+				<h2 id="cr-crop">Crop</h2>
+				<div class="grid2">
+					{#each [['x', 'Left'], ['y', 'Top'], ['w', 'Width'], ['h', 'Height']] as [k, label] (k)}
+						<label class="num-field">
+							<span>{label}</span>
+							<input id="cr-{k}" type="number" min="0" value={rect[k as keyof Rect]} onchange={(e) => setField(k as keyof Rect, Number(e.currentTarget.value))} disabled={!!ratioValue && (k === 'w' || k === 'h')} />
+						</label>
+					{/each}
 				</div>
+				<p class="hint">Drag the box or its handles, or drag on the image to start a new box.</p>
 			</section>
 
-			<section class="card" aria-labelledby="cr-size">
-				<div class="card-head"><h2 class="card-title" id="cr-size">Resize</h2></div>
-				<div class="card-body stack">
-					<div class="grid2">
-						<div class="field">
-							<label class="field-label" for="cr-ow">Width (px)</label>
-							<input id="cr-ow" class="input" type="number" min="1" value={finalW} onchange={(e) => setOut('w', Number(e.currentTarget.value))} />
-						</div>
-						<div class="field">
-							<label class="field-label" for="cr-oh">Height (px)</label>
-							<input id="cr-oh" class="input" type="number" min="1" value={finalH} onchange={(e) => setOut('h', Number(e.currentTarget.value))} />
-						</div>
-					</div>
-					<label class="switch"><input type="checkbox" bind:checked={lock} /> Keep proportions</label>
-					<div class="chips">
-						{#each [0.25, 0.5, 0.75, 1, 2] as k (k)}
-							<button type="button" class="chip" class:on={finalW === Math.round(rect.w * k)} onclick={() => scaleTo(k)}>{k * 100}%</button>
-						{/each}
-					</div>
-					{#if finalW > rect.w}<p class="field-help">Enlarging adds no detail; edges get softer.</p>{/if}
+			<section class="side-section" aria-labelledby="cr-size">
+				<h2 id="cr-size">Resize</h2>
+				<div class="grid2">
+					<label class="num-field">
+						<span>Width (px)</span>
+						<input id="cr-ow" type="number" min="1" value={finalW} onchange={(e) => setOut('w', Number(e.currentTarget.value))} />
+					</label>
+					<label class="num-field">
+						<span>Height (px)</span>
+						<input id="cr-oh" type="number" min="1" value={finalH} onchange={(e) => setOut('h', Number(e.currentTarget.value))} />
+					</label>
 				</div>
+				<label class="switch"><input type="checkbox" bind:checked={lock} /> Keep proportions</label>
+				<div class="chips">
+					{#each [0.25, 0.5, 0.75, 1, 2] as k (k)}
+						<button type="button" class="chip" class:on={finalW === Math.round(rect.w * k)} onclick={() => scaleTo(k)}>{k * 100}%</button>
+					{/each}
+				</div>
+				{#if finalW > rect.w}<p class="hint">Enlarging adds no detail; edges get softer.</p>{/if}
 			</section>
 
-			<section class="card" aria-labelledby="cr-save">
-				<div class="card-head"><h2 class="card-title" id="cr-save">Save</h2><span class="hint">{finalW} × {finalH}</span></div>
-				<div class="card-body">
-					<SaveImage {src} name={file?.name ?? 'image'} suffix="edited" {render} />
-				</div>
+			<section class="side-section" aria-labelledby="cr-save">
+				<h2 id="cr-save">Save <span class="dim">{finalW} × {finalH}</span></h2>
+				<SaveImage bind:this={saver} {src} name={file?.name ?? 'image'} suffix="edited" {render} />
 			</section>
-		</div>
-	</div>
-{/if}
+		{/if}
+	{/snippet}
 
-<div class="notes">
+	{#snippet status()}
+		{#if src && base}
+			<span class="ws-file">{file?.name}</span>
+			<span class="ws-counts">
+				<span>{formatLabel[src.format]}</span>
+				<span>Image {base.width} × {base.height}</span>
+				<span>Crop {rect.w} × {rect.h}</span>
+				<span>Out {finalW} × {finalH}</span>
+				<span>{Math.round(ds * 100)}%</span>
+			</span>
+		{:else}
+			<span>No image open</span>
+		{/if}
+	{/snippet}
+
+	{#snippet notes()}
 	<p>
 		Rotating, flipping and cropping move whole pixels in JavaScript, so they lose nothing; saving as PNG or lossless
 		WebP keeps that exactly. Resizing uses Lanczos in linear light, which keeps fine detail and avoids the dark halos
 		that naive scaling leaves on transparent edges. The preview is made from the same pixels that get saved.
 	</p>
 	<p>Photos are shown upright from their EXIF orientation first, so the crop is always of what you see.</p>
-</div>
+	{/snippet}
+</CanvasWorkspace>
 
 <style>
-	.layout {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 340px;
-		gap: 20px;
-		align-items: start;
-	}
-	.tools {
-		display: flex;
-		gap: 2px;
-		flex-wrap: wrap;
-	}
-	.stage {
-		display: flex;
-		justify-content: center;
-		padding: 20px;
-		background: repeating-conic-gradient(var(--hover) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px;
-	}
 	.frame {
 		position: relative;
+		box-shadow: 0 8px 30px -12px rgb(0 0 0 / 0.35);
 		display: inline-block;
 		line-height: 0;
 		touch-action: none;
 		user-select: none;
 		cursor: crosshair;
-	}
-	.frame img {
-		min-width: min(420px, 55vw);
-		max-width: 100%;
-		max-height: 68vh;
 	}
 	.shade {
 		position: absolute;
@@ -379,32 +405,67 @@
 	.s { left: 50%; top: 100%; cursor: ns-resize; }
 	.sw { left: 0; top: 100%; cursor: nesw-resize; }
 	.w { left: 0; top: 50%; cursor: ew-resize; }
-	.caption {
-		margin: 0;
-		padding: 12px 20px;
-		border-top: 1px solid var(--line);
-		font-size: 13px;
-		color: var(--faint);
-	}
-	.side {
-		display: flex;
-		flex-direction: column;
-		gap: 20px;
-	}
-	.stack {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-	}
-	.grid4 {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 12px;
-	}
 	.grid2 {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 12px;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 10px 12px;
+	}
+	.frame img {
+		display: block;
+		max-width: none;
+	}
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	.num-field {
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+		font-size: 12.5px;
+		color: var(--muted);
+	}
+	.num-field input {
+		width: 100%;
+		min-width: 0;
+		height: 32px;
+		padding: 0 8px;
+		border: 1px solid var(--line);
+		border-radius: var(--radius-sm);
+		background: var(--card);
+		font-family: var(--font-mono);
+		font-size: 13px;
+		color: var(--text);
+		font-variant-numeric: tabular-nums;
+	}
+	.num-field input:focus {
+		outline: none;
+		border-color: var(--line-strong);
+	}
+	.num-field input:disabled {
+		color: var(--faint);
+		background: var(--well);
+	}
+	.hint {
+		margin: 0;
+		font-size: 12.5px;
+		line-height: 1.5;
+		color: var(--faint);
+	}
+	.dim {
+		margin-left: 6px;
+		font-family: var(--font-mono);
+		font-weight: 400;
+		letter-spacing: 0;
+		text-transform: none;
+		color: var(--faint);
+	}
+	.switch {
+		font-size: 13.5px;
 	}
 	.chips {
 		display: flex;
@@ -425,10 +486,5 @@
 		border-color: var(--text);
 		color: var(--text);
 		font-weight: 600;
-	}
-	@media (max-width: 1100px) {
-		.layout {
-			grid-template-columns: 1fr;
-		}
 	}
 </style>

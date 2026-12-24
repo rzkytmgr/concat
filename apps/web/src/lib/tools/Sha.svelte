@@ -20,7 +20,7 @@
 		(shaAlgorithms as readonly string[]).includes(alg) ? sha(alg as ShaAlgorithm, bytes) : sha3(alg as Sha3Algorithm, bytes);
 </script>
 
-<DigestTool id="sha" {algorithms} initial="SHA-256" {compute}>
+<DigestTool id="sha" name="SHA hash" {algorithms} initial="SHA-256" {compute}>
 	{#snippet footer()}
 		<p>
 			SHA-1 and SHA-2 are computed with the browser's Web Crypto; SHA-3 and Keccak run in JavaScript in this tab.

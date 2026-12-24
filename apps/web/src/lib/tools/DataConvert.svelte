@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { detectDataFormat, parseData, stringifyData, type DataFormat } from '@concat/core';
-	import CodeEditor from '#lib/components/CodeEditor.svelte';
-	import OutputCard from '#lib/components/OutputCard.svelte';
+	import Workspace from '#lib/components/Workspace.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
 	import Dropdown from '#lib/components/Dropdown.svelte';
 
@@ -30,11 +29,34 @@
 		try {
 			return { output: stringifyData(parseData(input, source, o), to, o), error: '' };
 		} catch (e) {
-			return { output: '', error: `${NAMES[source]}: ${(e as Error).message}` };
+			// The YAML reader appends a code excerpt after a colon; the line and column are enough.
+			const msg = (e as Error).message.split('\n')[0].replace(/:\s*$/, '');
+			return { output: '', error: `${NAMES[source]}: ${msg}` };
 		}
 	});
 
-	const lang = (f: DataFormat) => (f === 'csv' ? undefined : f);
+	const lang = (f: DataFormat) => (f === 'csv' ? 'plain' : f);
+
+	// Opening a file sets From by its extension (a .tsv also switches the separator to Tab).
+	function onfile(name: string) {
+		const ext = name.split('.').pop()?.toLowerCase();
+		if (ext === 'json') from = 'json';
+		else if (ext === 'yaml' || ext === 'yml') from = 'yaml';
+		else if (ext === 'xml') from = 'xml';
+		else if (ext === 'csv') from = 'csv';
+		else if (ext === 'tsv') {
+			from = 'csv';
+			delimiter = '\t';
+		}
+	}
+
+	const SAMPLE = JSON.stringify({
+		tools: [
+			{ slug: 'json-format', name: 'JSON formatter', category: 'web', ready: true, tags: ['json', 'pretty'], stats: { opens: 1280 } },
+			{ slug: 'sql-format', name: 'SQL formatter', category: 'web', ready: true, tags: ['sql'], stats: { opens: 642 } },
+			{ slug: 'base64', name: 'Base64', category: 'encoding', ready: true, tags: ['encode', 'decode'], stats: { opens: 2310 } }
+		]
+	});
 
 	function swap() {
 		const out = result.output;
@@ -45,11 +67,30 @@
 	}
 </script>
 
-<div class="opts">
-	<div class="field">
-		<span class="field-label">From</span>
+<Workspace
+	id="dc"
+	name="Data format converter"
+	bind:input
+	{result}
+	inputLang={lang(source)}
+	outputLang={lang(to)}
+	inputLabel="Input"
+	outputLabel="Output"
+	accept=".json,.yaml,.yml,.csv,.tsv,.xml,application/json,application/yaml,text/csv,application/xml,text/xml,text/plain"
+	ext={EXT[to]}
+	mime={MIME[to]}
+	saveName={(base) => `${base}.${EXT[to]}`}
+	{onfile}
+	sample={SAMPLE}
+	okLabel="Converted {NAMES[source]} to {NAMES[to]}"
+	errorLabel="Could not read this {NAMES[source]}"
+	placeholder="Paste JSON, YAML, CSV or XML here, drop a file, or press Ctrl+O to open one"
+	outputPlaceholder="The converted {NAMES[to]} appears here as you type"
+>
+	{#snippet inputTools()}
 		<Segmented
 			label="From"
+			size="sm"
 			bind:value={from}
 			options={[
 				{ value: 'auto', label: input.trim() && from === 'auto' ? `Auto (${NAMES[source]})` : 'Auto' },
@@ -59,14 +100,12 @@
 				{ value: 'xml', label: 'XML' }
 			]}
 		/>
-	</div>
-	<button type="button" class="btn swap" onclick={swap} title="Swap: use the result as input" aria-label="Swap direction">
-		<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.5h10M10.5 3 13 5.5 10.5 8M13 10.5H3M5.5 8 3 10.5 5.5 13" /></svg>
-	</button>
-	<div class="field">
-		<span class="field-label">To</span>
+	{/snippet}
+
+	{#snippet outputTools({ result })}
 		<Segmented
 			label="To"
+			size="sm"
 			bind:value={to}
 			options={[
 				{ value: 'json', label: 'JSON' },
@@ -75,31 +114,28 @@
 				{ value: 'xml', label: 'XML' }
 			]}
 		/>
-	</div>
-</div>
+		<button type="button" class="link push" onclick={swap} disabled={!result.output} title="Use the result as input and swap From and To">
+			Swap direction
+		</button>
+	{/snippet}
 
-<div class="opts more">
-	{#if to !== 'csv'}
-		<div class="field">
-			<span class="field-label">Indent</span>
+	{#snippet options()}
+		{#if to !== 'csv'}
+			<span class="opt-label" aria-hidden="true">Indent</span>
 			<Segmented
 				label="Indent"
 				size="sm"
 				bind:value={indent}
 				options={[
-					{ value: '2', label: '2 spaces' },
-					{ value: '4', label: '4 spaces' }
+					{ value: '2', label: '2' },
+					{ value: '4', label: '4' }
 				]}
 			/>
-		</div>
-	{/if}
-	{#if source === 'csv' || to === 'csv'}
-		<div class="field">
-			<label class="field-label" for="dc-delim">CSV separator</label>
+		{/if}
+		{#if source === 'csv' || to === 'csv'}
+			<span class="opt-label" aria-hidden="true">Separator</span>
 			<Dropdown
-				id="dc-delim"
 				label="CSV separator"
-				variant="field"
 				bind:value={delimiter}
 				options={[
 					{ value: ',', label: 'Comma' },
@@ -107,48 +143,17 @@
 					{ value: '\t', label: 'Tab' }
 				]}
 			/>
-		</div>
-	{/if}
-	{#if source === 'csv'}
-		<label class="switch"><input type="checkbox" bind:checked={inferTypes} /> Read numbers and true/false as values</label>
-	{/if}
-	{#if to === 'xml'}
-		<div class="field">
-			<label class="field-label" for="dc-root">Root element</label>
-			<input id="dc-root" class="input is-data root" bind:value={xmlRoot} spellcheck="false" autocomplete="off" />
-		</div>
-	{/if}
-</div>
+		{/if}
+		{#if source === 'csv'}
+			<label class="switch" title="Read numbers and true/false in CSV cells as values instead of text"><input type="checkbox" bind:checked={inferTypes} /> Typed values</label>
+		{/if}
+		{#if to === 'xml'}
+			<label class="opt-label" for="dc-root">Root</label>
+			<input id="dc-root" class="input is-data root" bind:value={xmlRoot} spellcheck="false" autocomplete="off" aria-label="XML root element" />
+		{/if}
+	{/snippet}
 
-<div class="io">
-	<div class="card">
-		<div class="card-head">
-			<label class="card-title" for="dc-in">{NAMES[source]}</label>
-			<div class="card-actions">
-				<button type="button" class="btn quiet" onclick={() => (input = '')} disabled={!input}>Clear</button>
-			</div>
-		</div>
-		<CodeEditor
-			id="dc-in"
-			lang={lang(source)}
-			bind:value={input}
-			placeholder={'Paste JSON, YAML, CSV or XML\n\n{"name": "concat", "tags": ["local", "fast"]}'}
-		/>
-	</div>
-	<OutputCard
-		id="dc-out"
-		title={NAMES[to]}
-		lang={lang(to) ?? 'plain'}
-		value={result.output}
-		error={result.error}
-		filename="data.{EXT[to]}"
-		mime={MIME[to]}
-		placeholder="The converted data appears here"
-		rows={18}
-	/>
-</div>
-
-<div class="notes">
+	{#snippet notes()}
 	<p>
 		CSV is flat, so nested objects become columns with dotted names like <code>address.city</code>, and a column named that
 		way turns back into a nested object. Lists of plain values are joined with “; ”. When the top level is an object with a
@@ -160,50 +165,14 @@
 		older YAML 1.1 readers understand too: values like <code>yes</code>, <code>on</code> or <code>0123</code> are quoted so
 		they stay strings. Anchors and several documents separated by <code>---</code> are read.
 	</p>
-</div>
+	{/snippet}
+</Workspace>
 
 <style>
-	.opts {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: 14px 20px;
-		margin-bottom: 16px;
-	}
-	.opts.more {
-		margin-bottom: 20px;
-		gap: 14px 28px;
-	}
-	.opts.more:empty {
-		display: none;
-	}
-	.opts .switch {
-		padding-bottom: 8px;
-	}
-	.swap {
-		width: 36px;
-		padding: 0;
-		margin-bottom: 2px;
-	}
 	.root {
-		width: 160px;
-	}
-	.io {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 20px;
-		align-items: stretch;
-	}
-	.io > :global(.card) {
-		display: flex;
-		flex-direction: column;
-	}
-	.io :global(.code-edit textarea) {
-		min-height: 420px;
-	}
-	@media (max-width: 1100px) {
-		.io {
-			grid-template-columns: 1fr;
-		}
+		width: 120px;
+		height: 30px;
+		padding: 0 8px;
+		font-size: 13px;
 	}
 </style>

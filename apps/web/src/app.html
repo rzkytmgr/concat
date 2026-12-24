@@ -5,11 +5,9 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
 		<script>
-			document.documentElement.dataset.sidebar = 'closed';
 			try {
 				const t = localStorage.getItem('theme');
 				if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-				if (localStorage.getItem('sidebar') === 'open') delete document.documentElement.dataset.sidebar;
 			} catch {}
 		</script>
 		%sveltekit.head%

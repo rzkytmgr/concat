@@ -59,29 +59,32 @@
 	{/snippet}
 </TextConverter>
 
-<details class="card ascii">
-	<summary>ASCII table, 0–127</summary>
-	<div class="cols">
-		{#each columns as col, ci (ci)}
-			<table>
-				<thead><tr><th scope="col">Dec</th><th scope="col">Hex</th><th scope="col">Char</th></tr></thead>
-				<tbody>
-					{#each col as row (row.dec)}
-						<tr>
-							<td>{row.dec}</td>
-							<td>{row.hex}</td>
-							<td class:ctl={row.control}>{row.char}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		{/each}
-	</div>
-</details>
+<div class="ws-notes">
+	<details class="card ascii">
+		<summary>ASCII table, 0–127</summary>
+		<div class="cols">
+			{#each columns as col, ci (ci)}
+				<table>
+					<thead><tr><th scope="col">Dec</th><th scope="col">Hex</th><th scope="col">Char</th></tr></thead>
+					<tbody>
+						{#each col as row (row.dec)}
+							<tr>
+								<td>{row.dec}</td>
+								<td>{row.hex}</td>
+								<td class:ctl={row.control}>{row.char}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			{/each}
+		</div>
+	</details>
+</div>
 
 <style>
 	.ascii {
-		margin-top: 32px;
+		margin-top: 20px;
+		padding: 0;
 	}
 	summary {
 		padding: 16px 24px;

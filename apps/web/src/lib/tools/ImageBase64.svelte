@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { decodeDataInput, imageExt, imageMime, svgToDataUri, toDataUri, detectImage, type ImageKind } from '@concat/core';
-	import FileDrop, { type PickedFile } from '#lib/components/FileDrop.svelte';
-	import CopyButton from '#lib/components/CopyButton.svelte';
+	import LineEditor from '#lib/components/LineEditor.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
+	import { canvasFile } from '#lib/image/sample.js';
 	import { download } from '#lib/download.js';
 	import { baseName, formatBytes } from '#lib/image/client.js';
 
@@ -20,8 +20,7 @@
 	let encSize = $state<{ w: number; h: number } | null>(null);
 	let encBroken = $state(false);
 
-	async function open(files: PickedFile[]) {
-		const f = files[0]?.file;
+	async function open(f: File | undefined) {
 		if (!f) return;
 		openError = '';
 		if (f.size > LIMIT) {
@@ -119,144 +118,249 @@
 		const img = e.currentTarget as HTMLImageElement;
 		return img.naturalWidth ? { w: img.naturalWidth, h: img.naturalHeight } : null;
 	};
+
+	const DECODE_SAMPLE =
+		'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxZDFkMWYiLz48Y2lyY2xlIGN4PSIzMiIgY3k9IjI4IiByPSIxMiIgZmlsbD0iI2Y2YjM1YyIvPjxyZWN0IHg9IjE2IiB5PSI0NCIgd2lkdGg9IjMyIiBoZWlnaHQ9IjUiIGZpbGw9IiM5Y2M0ZTQiLz48L3N2Zz4=';
+
+	const encoding = $derived(mode === 'encode');
+	let picker: HTMLInputElement;
+	let dragging = $state(false);
+	let copied = $state(false);
+
+	// A small icon, the kind of image that is worth inlining.
+	async function sample() {
+		if (!encoding) {
+			input = DECODE_SAMPLE;
+			return;
+		}
+		const c = document.createElement('canvas');
+		c.width = c.height = 64;
+		const x = c.getContext('2d')!;
+		x.fillStyle = '#1d1d1f';
+		x.beginPath();
+		x.roundRect(0, 0, 64, 64, 14);
+		x.fill();
+		x.fillStyle = '#f6b35c';
+		x.beginPath();
+		x.arc(32, 28, 12, 0, Math.PI * 2);
+		x.fill();
+		x.fillStyle = '#9cc4e4';
+		x.fillRect(16, 44, 32, 5);
+		open(await canvasFile(c, 'icon.png'));
+	}
+
+	function clear() {
+		if (encoding) {
+			file = null;
+			openError = '';
+		} else input = '';
+	}
+
+	const outText = $derived(encoding ? encoded : '');
+	async function copy() {
+		if (!outText) return;
+		try {
+			await navigator.clipboard.writeText(outText);
+			copied = true;
+			setTimeout(() => (copied = false), 1400);
+		} catch {
+			copied = false;
+		}
+	}
+	function saveAny() {
+		if (encoding) {
+			if (file && encoded) download(`${baseName(file.name)}.${format === 'css' ? 'css' : format === 'html' ? 'html' : format === 'md' ? 'md' : 'txt'}`, encoded);
+		} else save();
+	}
+	const canSave = $derived(encoding ? !!(file && encoded) : !!decoded.data);
+
+	function onpaste(e: ClipboardEvent) {
+		if (!encoding) return;
+		const t = e.target as HTMLElement | null;
+		if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+		const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/'));
+		if (f) {
+			e.preventDefault();
+			open(f);
+		}
+	}
+	function onkeydown(e: KeyboardEvent) {
+		if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+		const key = e.key.toLowerCase();
+		if (key === 'o' && encoding) {
+			e.preventDefault();
+			picker.click();
+		} else if (key === 's') {
+			e.preventDefault();
+			saveAny();
+		}
+	}
 </script>
 
-<div class="toolbar">
-	<Segmented
-		label="Direction"
-		bind:value={mode}
-		options={[
-			{ value: 'encode', label: 'Image to Base64' },
-			{ value: 'decode', label: 'Base64 to image' }
-		]}
-	/>
-</div>
+<svelte:window {onpaste} {onkeydown} />
 
-{#if mode === 'encode'}
-	<FileDrop
-		accept="image/*,.svg,.heic,.heif,.avif,.ico,.bmp,.tif,.tiff"
-		onfiles={open}
-		compact={!!file}
-		title={file ? 'Open another image' : 'Choose an image, drop it here, or paste'}
-		hint="PNG, JPEG, WebP, GIF, SVG, AVIF, ICO and more. The file is read in this tab and never uploaded."
-	/>
-	{#if openError}<p class="notice is-error top" role="alert">{openError}</p>{/if}
+<div class="ws">
+	<div class="ws-menubar" role="toolbar" aria-label="Image to Base64">
+		<div class="ws-group">
+			{#if encoding}
+				<button type="button" class="ws-mb" onclick={() => picker.click()} title="Open an image (Ctrl+O)">
+					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5v8a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H8L6.5 3.5h-3a1 1 0 0 0-1 1z" /></svg>
+					Open
+				</button>
+			{/if}
+			<button type="button" class="ws-mb" onclick={saveAny} disabled={!canSave} title={encoding ? 'Download the output as a text file (Ctrl+S)' : 'Download the image (Ctrl+S)'}>
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+				{encoding ? 'Save' : 'Download image'}
+			</button>
+			{#if encoding}
+				<button type="button" class="ws-mb" onclick={copy} disabled={!outText} title="Copy the output">
+					{#if copied}
+						<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+					{:else}
+						<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5V3.5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M3.5 5.5h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z" /></svg>
+					{/if}
+					<span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+				</button>
+			{/if}
+			<span class="ws-sep" aria-hidden="true"></span>
+			<button type="button" class="ws-mb" onclick={sample} title="Load a small example">Sample</button>
+			<button type="button" class="ws-mb" onclick={clear} disabled={encoding ? !file : !input}>Clear</button>
+			<input bind:this={picker} type="file" accept="image/*,.svg,.heic,.heif,.avif,.ico,.bmp,.tif,.tiff" hidden onchange={(e) => (open(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
+		</div>
+		<div class="ws-group ws-options">
+			{#if encoding && file}
+				{#if isSvg && format !== 'base64'}
+					<Segmented
+						label="SVG encoding"
+						size="sm"
+						bind:value={svgMode}
+						options={[
+							{ value: 'url', label: 'URL-encoded' },
+							{ value: 'base64', label: 'Base64' }
+						]}
+					/>
+				{/if}
+				<Segmented
+					label="Output format"
+					size="sm"
+					bind:value={format}
+					options={[
+						{ value: 'uri', label: 'Data URI' },
+						{ value: 'base64', label: 'Base64' },
+						{ value: 'css', label: 'CSS' },
+						{ value: 'html', label: 'HTML' },
+						{ value: 'md', label: 'Markdown' }
+					]}
+				/>
+				<span class="ws-sep" aria-hidden="true"></span>
+			{/if}
+			<Segmented
+				label="Direction"
+				size="sm"
+				bind:value={mode}
+				options={[
+					{ value: 'encode', label: 'Image to Base64' },
+					{ value: 'decode', label: 'Base64 to image' }
+				]}
+			/>
+		</div>
+	</div>
 
-	{#if file}
-		<div class="pair">
-			<section class="card" aria-labelledby="ib-src">
-				<div class="card-head">
-					<h2 class="card-title" id="ib-src">{file.name}</h2>
+	{#if encoding && openError}
+		<p class="ws-alert" role="alert">{openError}</p>
+	{/if}
+
+	<div class="panes">
+		{#if encoding}
+			<section
+				class="ws-pane"
+				aria-labelledby="ib-src"
+				ondragover={(e) => (e.preventDefault(), (dragging = true))}
+				ondragleave={() => (dragging = false)}
+				ondrop={(e) => (e.preventDefault(), (dragging = false), open(e.dataTransfer?.files[0]))}
+			>
+				<div class="ws-pane-head">
+					<span class="ws-label" id="ib-src">Image</span>
+					{#if file}<span class="ws-file" title={file.name}>{file.name}</span>{/if}
 				</div>
-				<div class="preview">
-					{#if encBroken}
+				<div class="stage">
+					{#if !file}
+						<button type="button" class="empty-drop" onclick={() => picker.click()}>
+							<strong>Choose an image, drop it here, or paste</strong>
+							<span>PNG, JPEG, WebP, GIF, SVG, AVIF, ICO and more. Read in this tab and never uploaded.</span>
+						</button>
+					{:else if encBroken}
 						<p class="dim">This browser can’t display {file.kind ? imageExt[file.kind].toUpperCase() : 'this format'}, but it can still be encoded.</p>
 					{:else}
 						<img src={encPreview} alt="Preview of {file.name}" onload={(e) => (encSize = isSvg ? null : sized(e))} onerror={() => (encBroken = true)} />
 					{/if}
 				</div>
-				<dl class="facts">
-					<div><dt>Type</dt><dd>{file.mime}</dd></div>
-					{#if encSize}<div><dt>Size</dt><dd>{encSize.w} × {encSize.h}</dd></div>{/if}
-					<div><dt>File</dt><dd>{formatBytes(file.bytes.length)}</dd></div>
-					<div><dt>Encoded</dt><dd>{formatBytes(encoded.length)} <span class="dim">({growth >= 0 ? '+' : ''}{growth}%)</span></dd></div>
-				</dl>
+				{#if dragging}<div class="ws-drop" aria-hidden="true">Drop an image to encode it</div>{/if}
 			</section>
-
-			<section class="card out" aria-labelledby="ib-out">
-				<div class="card-head">
-					<h2 class="card-title" id="ib-out">Output</h2>
-					<div class="card-actions"><CopyButton value={encoded} label="Copy output" /></div>
-				</div>
-				<div class="opts">
-					<Segmented
-						label="Output format"
-						size="sm"
-						bind:value={format}
-						options={[
-							{ value: 'uri', label: 'Data URI' },
-							{ value: 'base64', label: 'Base64 only' },
-							{ value: 'css', label: 'CSS' },
-							{ value: 'html', label: 'HTML' },
-							{ value: 'md', label: 'Markdown' }
-						]}
-					/>
-					{#if isSvg && format !== 'base64'}
-						<Segmented
-							label="SVG encoding"
-							size="sm"
-							bind:value={svgMode}
-							options={[
-								{ value: 'url', label: 'URL-encoded' },
-								{ value: 'base64', label: 'Base64' }
-							]}
-						/>
-					{/if}
-				</div>
-				<textarea class="editor is-data" aria-label="Encoded output" value={encoded} readonly spellcheck="false"></textarea>
+			<section class="ws-pane" aria-labelledby="ib-out-label">
+				<div class="ws-pane-head"><span class="ws-label" id="ib-out-label">{format === 'uri' ? 'Data URI' : format === 'base64' ? 'Base64' : format === 'css' ? 'CSS' : format === 'html' ? 'HTML' : 'Markdown'}</span></div>
+				<LineEditor id="ib-out" value={encoded} readonly wrap label="Encoded output" placeholder="The encoded text appears here" />
 			</section>
-		</div>
-	{/if}
-{:else}
-	<div class="pair">
-		<div class="card">
-			<div class="card-head">
-				<label class="card-title" for="ib-in">Base64 or data URI</label>
-				<div class="card-actions">
-					<button type="button" class="btn quiet" onclick={() => (input = '')} disabled={!input}>Clear</button>
-				</div>
-			</div>
-			<textarea
-				id="ib-in"
-				class="editor is-data"
-				bind:value={input}
-				spellcheck="false"
-				placeholder="Paste data:image/png;base64,iVBORw0KGgo… or just the Base64 part. CSS url(…) and src=… wrappers are fine too."
-			></textarea>
-		</div>
-
-		<section class="card" aria-labelledby="ib-img">
-			<div class="card-head">
-				<h2 class="card-title" id="ib-img">Image</h2>
-				<div class="card-actions">
-					<button type="button" class="btn quiet" onclick={save} disabled={!decoded.data}>
-						<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
-						Download
-					</button>
-				</div>
-			</div>
-			{#if decoded.error}
-				<p class="notice is-error" role="alert">{decoded.error}</p>
-			{:else if !decoded.data}
-				<p class="empty">The decoded image appears here.</p>
-			{:else}
-				{#if !decoded.data.kind}
-					<p class="notice is-error" role="alert">
-						This decodes to {formatBytes(decoded.data.bytes.length)} of data, but it isn’t an image format this tool recognizes. You can still download the raw bytes.
-					</p>
-				{:else}
-					{#if mismatch}
-						<p class="notice warn">The header says <code>{decoded.data.declared}</code>, but the data is really {imageExt[decoded.data.kind].toUpperCase()}. The download uses the real type.</p>
-					{/if}
-					<div class="preview">
+		{:else}
+			<section class="ws-pane" aria-labelledby="ib-in-label">
+				<div class="ws-pane-head"><label class="ws-label" id="ib-in-label" for="ib-in">Base64 or data URI</label></div>
+				<LineEditor id="ib-in" bind:value={input} wrap placeholder="Paste data:image/png;base64,iVBORw0KGgo… or just the Base64 part. CSS url(…) and src=… wrappers are fine too." />
+			</section>
+			<section class="ws-pane" aria-labelledby="ib-img">
+				<div class="ws-pane-head"><span class="ws-label" id="ib-img">Image</span></div>
+				{#if decoded.error}
+					<p class="ws-alert" role="alert">{decoded.error}</p>
+				{:else if decoded.data && !decoded.data.kind}
+					<p class="ws-alert" role="alert">This decodes to {formatBytes(decoded.data.bytes.length)} of data, but it isn’t an image format this tool recognizes. You can still download the raw bytes.</p>
+				{:else if decoded.data?.kind && mismatch}
+					<p class="mismatch">The header says <code>{decoded.data.declared}</code>, but the data is really {imageExt[decoded.data.kind].toUpperCase()}. The download uses the real type.</p>
+				{/if}
+				<div class="stage">
+					{#if decoded.data?.kind}
 						{#if decBroken}
 							<p class="dim">This browser can’t display {imageExt[decoded.data.kind].toUpperCase()}, but you can download it.</p>
 						{:else}
 							<img src={decPreview} alt="Decoded from the Base64 input" onload={(e) => (decSize = decoded.data?.kind === 'svg' ? null : sized(e))} onerror={() => (decBroken = true)} />
 						{/if}
-					</div>
-				{/if}
-				<dl class="facts">
-					<div><dt>Type</dt><dd>{decMime}</dd></div>
-					{#if decSize}<div><dt>Size</dt><dd>{decSize.w} × {decSize.h}</dd></div>{/if}
-					<div><dt>File</dt><dd>{formatBytes(decoded.data.bytes.length)}</dd></div>
-				</dl>
-			{/if}
-		</section>
+					{:else if !decoded.data && !decoded.error}
+						<p class="dim">The decoded image appears here.</p>
+					{/if}
+				</div>
+			</section>
+		{/if}
 	</div>
-{/if}
 
-<div class="notes">
+	<footer class="ws-status">
+		{#if encoding}
+			<span class="ws-state" class:ok={!!file}><span class="ws-dot" aria-hidden="true"></span>{file ? 'Encoded' : 'No image open'}</span>
+			{#if file}
+				<span class="ws-counts">
+					<span>{file.mime}</span>
+					{#if encSize}<span>{encSize.w} × {encSize.h}</span>{/if}
+					<span>File {formatBytes(file.bytes.length)}</span>
+					<span>Encoded {formatBytes(encoded.length)}</span>
+				</span>
+				<span class="ws-extra">{growth >= 0 ? '+' : ''}{growth}% larger</span>
+			{/if}
+		{:else}
+			<span class="ws-state" class:ok={!!decoded.data?.kind} class:bad={!!decoded.error}>
+				<span class="ws-dot" aria-hidden="true"></span>
+				{decoded.error ? 'Could not decode' : decoded.data ? (decoded.data.kind ? 'Decoded' : 'Not an image') : 'Waiting for input'}
+			</span>
+			{#if decoded.data}
+				<span class="ws-counts">
+					<span>{decMime}</span>
+					{#if decSize}<span>{decSize.w} × {decSize.h}</span>{/if}
+					<span>{formatBytes(decoded.data.bytes.length)}</span>
+				</span>
+			{/if}
+		{/if}
+		<span class="ws-local">Runs in this tab · nothing is uploaded</span>
+	</footer>
+</div>
+
+<div class="ws-notes">
+	<div class="notes">
 	<p>
 		Base64 turns every 3 bytes into 4 characters, so the text is about a third larger than the file. That’s fine for icons and
 		small images inlined in CSS or HTML, where it saves a request, but for photos a normal image file is smaller and can be
@@ -270,77 +374,83 @@
 		When decoding, the real type is read from the data itself rather than trusted from the <code>data:</code> header, so a
 		mislabeled image still downloads with the right extension.
 	</p>
+	</div>
 </div>
 
 <style>
-	.top {
-		margin-top: 16px;
+	.ws-mb svg {
+		width: 15px;
+		height: 15px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
-	.pair {
+	.panes {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 20px;
-		align-items: start;
-		margin-top: 20px;
+		flex: 1;
+		min-height: 0;
 	}
-	.preview {
+	.stage {
 		display: grid;
 		place-items: center;
-		min-height: 160px;
-		max-height: 420px;
-		margin: 0 24px;
-		padding: 16px;
-		border-radius: var(--radius-sm);
+		flex: 1;
+		min-height: 0;
+		padding: 24px;
+		overflow: auto;
 		background: repeating-conic-gradient(var(--well) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px;
-		overflow: hidden;
 	}
-	.preview img {
+	.stage img {
 		display: block;
 		max-width: 100%;
-		max-height: 388px;
+		max-height: 100%;
 		object-fit: contain;
+		image-rendering: auto;
+		box-shadow: 0 8px 30px -12px rgb(0 0 0 / 0.35);
 	}
-	.facts {
+	.empty-drop {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 8px 24px;
-		margin: 0;
-		padding: 16px 24px 20px;
-		font-size: 13.5px;
+		flex-direction: column;
+		align-items: center;
+		gap: 6px;
+		max-width: 380px;
+		padding: 28px 32px;
+		border: 1px dashed var(--line-strong);
+		border-radius: var(--radius-lg);
+		background: var(--card);
+		font: inherit;
+		color: var(--muted);
+		text-align: center;
+		cursor: pointer;
 	}
-	.facts dt {
-		color: var(--faint);
-		font-size: 12px;
+	.empty-drop:hover {
+		background: var(--hover-soft);
 	}
-	.facts dd {
-		margin: 2px 0 0;
-		font-variant-numeric: tabular-nums;
+	.empty-drop strong {
+		font-weight: 600;
+		color: var(--text);
+	}
+	.empty-drop span {
+		font-size: 13px;
 	}
 	.dim {
 		margin: 0;
+		font-size: 13.5px;
 		color: var(--faint);
-		font-size: 13px;
 	}
-	.opts {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 10px;
-		padding: 0 24px 4px;
-	}
-	.out .editor {
-		min-height: 320px;
-	}
-	.empty {
+	.mismatch {
 		margin: 0;
-		padding: 20px 24px;
+		padding: 10px 16px;
+		border-bottom: 1px solid var(--line);
+		font-size: 13px;
 		color: var(--muted);
 	}
-	.warn {
-		background: var(--well);
-	}
-	@media (max-width: 900px) {
-		.pair {
-			grid-template-columns: 1fr;
+	@media (max-width: 960px) {
+		.panes {
+			grid-template-columns: minmax(0, 1fr);
+			grid-auto-rows: minmax(260px, 1fr);
 		}
 	}
 </style>

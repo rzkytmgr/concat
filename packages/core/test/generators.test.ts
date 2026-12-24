@@ -21,6 +21,7 @@ import {
 	parseColor,
 	parseDelimited,
 	parseJson,
+	locateJsonError,
 	parseTable,
 	robotsCheck,
 	robotsTxt,
@@ -145,6 +146,15 @@ describe('json', () => {
 	});
 	it('reports line and column', () => {
 		expect(() => parseJson('{\n  "a": 1,\n}')).toThrow(/line 3, column 1/);
+	});
+	it('finds the error when JSON.parse gives no position', () => {
+		expect(locateJsonError('{\n  "b": [1, 2,],\n  "c": true\n}')).toBe(15);
+		expect(() => parseJson('{\n  "b": [1, 2,],\n  "c": true\n}')).toThrow(/^Unexpected token '\]' at line 2, column 14\.$/);
+		expect(locateJsonError('{"a": tru}')).toBe(9);
+		expect(locateJsonError('[1, 2] x')).toBe(7);
+		expect(locateJsonError('{"a": "x\\q"}')).toBe(9);
+		expect(locateJsonError('{"a": [1, {"b": null}], "c": "\\u00e9"}')).toBeUndefined();
+		expect(locateJsonError('')).toBe(0);
 	});
 	it('infers a schema from samples', () => {
 		const s = inferSchema(

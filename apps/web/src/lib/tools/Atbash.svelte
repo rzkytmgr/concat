@@ -3,7 +3,7 @@
 	import TextTransform from '#lib/components/TextTransform.svelte';
 </script>
 
-<TextTransform id="atb" transform={atbash} outputLabel="Atbash" placeholder="Type or paste text. The same step encrypts and decrypts.">
+<TextTransform id="atb" name="Atbash cipher" transform={atbash} outputLabel="Atbash" placeholder="Type or paste text. The same step encrypts and decrypts" sample="Hello, World! Wizard of Oz" okLabel="Converted">
 	{#snippet footer()}
 		<p>
 			Atbash swaps each letter with its mirror in the alphabet: A↔Z, B↔Y, C↔X and so on. There is no key, and applying it

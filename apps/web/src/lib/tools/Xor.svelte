@@ -37,25 +37,21 @@
 	];
 </script>
 
-<TextTransform id="xor" {transform} monoOutput placeholder="Text, or bytes as hex / Base64 (pick the input format above)">
-	{#snippet options()}
-		<div class="fields">
-			<div class="field">
-				<span class="field-label">Input is</span>
-				<Dropdown label="Input is" align="start" bind:value={inFmt} options={fmts} />
-			</div>
-			<div class="field grow">
-				<label class="field-label" for="xor-key">Key</label>
-				<div class="key">
-					<input id="xor-key" class="input" class:is-data={keyFmt !== 'text'} bind:value={key} spellcheck="false" autocomplete="off" placeholder="Repeats over the input" />
-					<Dropdown label="Key format" bind:value={keyFmt} options={fmts} />
-				</div>
-			</div>
-			<div class="field">
-				<span class="field-label">Show result as</span>
-				<Dropdown label="Show result as" align="start" bind:value={outFmt} options={fmts} />
-			</div>
-		</div>
+<TextTransform id="xor" name="XOR cipher" {transform} placeholder="Text, or bytes as hex / Base64 (pick the input format above)" okLabel="XORed">
+	{#snippet toolbar()}
+		<span class="ws-field">
+			Input is
+			<Dropdown label="Input is" bind:value={inFmt} options={fmts} />
+		</span>
+		<label class="ws-field" for="xor-key">Key</label>
+		<span class="key">
+			<input id="xor-key" class="ws-input" class:text={keyFmt === 'text'} bind:value={key} spellcheck="false" autocomplete="off" placeholder="Repeats over the input" />
+			<Dropdown label="Key format" bind:value={keyFmt} options={fmts} />
+		</span>
+		<span class="ws-field">
+			Show result as
+			<Dropdown label="Show result as" bind:value={outFmt} options={fmts} />
+		</span>
 	{/snippet}
 	{#snippet footer()}
 		<p>
@@ -72,7 +68,15 @@
 
 <style>
 	.key {
-		display: flex;
-		gap: 8px;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		margin-left: -14px;
+	}
+	.key input {
+		width: 240px;
+	}
+	.key input.text {
+		font-family: inherit;
 	}
 </style>

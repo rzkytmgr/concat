@@ -91,26 +91,55 @@
 		const blob = await svgToPng(svg, qr.size, qr.size, Math.max(8, Math.ceil(1024 / qr.size)));
 		download('qr-code.png', blob);
 	}
+
+	const eccName = { L: 'Low', M: 'Medium', Q: 'Quartile', H: 'High' } as const;
 </script>
 
-<div class="layout">
-	<div class="col">
-		<section class="card">
-			<div class="card-head">
-				<Segmented
-					label="Content"
-					size="sm"
-					bind:value={kind}
-					options={[
-						{ value: 'text', label: 'Link or text' },
-						{ value: 'wifi', label: 'Wi-Fi' },
-						{ value: 'email', label: 'Email' },
-						{ value: 'phone', label: 'Phone' },
-						{ value: 'sms', label: 'SMS' }
-					]}
-				/>
-			</div>
-			<div class="card-body form">
+<div class="ws">
+	<div class="ws-menubar" role="toolbar" aria-label="QR code generator">
+		<div class="ws-group">
+			<button type="button" class="ws-mb" onclick={() => download('qr-code.svg', svg, 'image/svg+xml')} disabled={!svg} title="Download as SVG, sharp at any size">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+				Save SVG
+			</button>
+			<button type="button" class="ws-mb" onclick={savePng} disabled={!svg} title="Download as a PNG about 1024 px wide">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+				Save PNG
+			</button>
+		</div>
+		<div class="ws-group ws-options">
+			<span class="opt-label" aria-hidden="true">Content</span>
+			<Segmented
+				label="Content"
+				size="sm"
+				bind:value={kind}
+				options={[
+					{ value: 'text', label: 'Link or text' },
+					{ value: 'wifi', label: 'Wi-Fi' },
+					{ value: 'email', label: 'Email' },
+					{ value: 'phone', label: 'Phone' },
+					{ value: 'sms', label: 'SMS' }
+				]}
+			/>
+		</div>
+	</div>
+
+	<div class="body">
+		<section class="ws-pane stage" aria-labelledby="qr-prev">
+			<h2 class="sr" id="qr-prev">QR code</h2>
+			{#if error}
+				<p class="ws-alert" role="alert">{error}</p>
+			{:else if svg}
+				<div class="img" role="img" aria-label="QR code">{@html svg}</div>
+				<p class="payload"><span>Encoded text</span><code>{payload}</code></p>
+			{:else}
+				<p class="empty">Fill in the details on the right to make a code.</p>
+			{/if}
+		</section>
+
+		<aside class="side ws-side" aria-label="QR code settings">
+			<section class="side-section form" aria-labelledby="qr-content">
+				<h2 id="qr-content">{kind === 'text' ? 'Link or text' : kind === 'wifi' ? 'Wi-Fi network' : kind === 'email' ? 'Email' : kind === 'phone' ? 'Phone call' : 'Text message'}</h2>
 				{#if kind === 'text'}
 					<div class="field">
 						<label class="field-label" for="qr-text">Link or text</label>
@@ -172,12 +201,9 @@
 						<textarea id="qr-smsbody" class="input area" rows="3" bind:value={sms.body}></textarea>
 					</div>
 				{/if}
-			</div>
-		</section>
-
-		<section class="card">
-			<div class="card-head"><h2 class="card-title">Style</h2></div>
-			<div class="card-body form">
+			</section>
+			<section class="side-section form" aria-labelledby="qr-style">
+				<h2 id="qr-style">Style</h2>
 				<div class="two">
 					<div class="field">
 						<label class="field-label" for="qr-ecc">Error correction</label>
@@ -204,33 +230,29 @@
 					<ColorField id="qr-bg" label="Background" bind:value={bg} />
 				</div>
 				{#if lowContrast}<p class="warn">Low contrast between the two colors. Many scanners will struggle.</p>{/if}
-			</div>
-		</section>
+			</section>
+		</aside>
 	</div>
 
-	<section class="card preview" aria-labelledby="qr-prev">
-		<div class="card-head">
-			<h2 class="card-title" id="qr-prev">QR code</h2>
-			{#if qr}<span class="hint">Version {qr.version}, {qr.size}×{qr.size}</span>{/if}
-		</div>
-		<div class="card-body">
-			{#if error}
-				<p class="notice is-error" role="alert">{error}</p>
-			{:else if svg}
-				<div class="img" role="img" aria-label="QR code">{@html svg}</div>
-				<div class="actions">
-					<button type="button" class="btn" onclick={() => download('qr-code.svg', svg, 'image/svg+xml')}>Download SVG</button>
-					<button type="button" class="btn" onclick={savePng}>Download PNG</button>
-				</div>
-				<p class="payload"><span>Encoded text</span><code>{payload}</code></p>
-			{:else}
-				<p class="empty">Fill in the details to make a code.</p>
-			{/if}
-		</div>
-	</section>
+	<footer class="ws-status">
+		<span class="ws-state" class:ok={!!qr} class:bad={!!error}>
+			<span class="ws-dot" aria-hidden="true"></span>
+			{error ? 'Too much data' : qr ? `Version ${qr.version}` : 'Waiting for details'}
+		</span>
+		{#if qr}
+			<span class="ws-counts">
+				<span>{qr.size} × {qr.size} modules</span>
+				<span>{eccName[ecc]} error correction</span>
+				<span>{[...payload].length} characters</span>
+			</span>
+		{/if}
+		{#if lowContrast}<span class="ws-note warn">Low contrast</span>{/if}
+		<span class="ws-local">Made in this tab · nothing is uploaded</span>
+	</footer>
 </div>
 
-<div class="notes">
+<div class="ws-notes">
+	<div class="notes">
 	<p>
 		Higher error correction lets a code survive smudges, a logo on top, or a bad print, at the cost of more modules for
 		the same content. Medium suits screens and most print. Keep a quiet zone of at least 4 modules around the code and
@@ -240,32 +262,86 @@
 		The Wi-Fi format is the one Android and iOS cameras understand; the password is inside the code in plain text, so
 		anyone who can see the code can read it.
 	</p>
+	</div>
 </div>
 
 <style>
-	.layout {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 20px;
-		align-items: start;
+	svg {
+		width: 15px;
+		height: 15px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
-	.col {
+	/* The code in the middle, the form on the right. */
+	.body {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 380px;
+		flex: 1;
+		min-height: 0;
+	}
+	.stage {
+		align-items: center;
+		justify-content: center;
+		gap: 20px;
+		padding: 32px;
+		overflow: auto;
+		background: repeating-conic-gradient(var(--well) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px;
+	}
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+	.img {
+		flex: none;
+		width: min(420px, 100%);
+		border-radius: var(--radius);
+		overflow: hidden;
+		box-shadow: 0 8px 30px -12px rgb(0 0 0 / 0.35);
+	}
+	.img :global(svg) {
+		display: block;
+		width: 100%;
+		height: auto;
+	}
+	.payload {
 		display: flex;
 		flex-direction: column;
-		gap: 20px;
-	}
-	h2 {
+		align-items: center;
+		gap: 4px;
+		max-width: 520px;
 		margin: 0;
+		text-align: center;
+	}
+	.payload span {
+		font-size: 12px;
+		color: var(--faint);
+	}
+	.payload code {
+		font-family: var(--font-mono);
+		font-size: 13px;
+		word-break: break-all;
+	}
+	.empty {
+		margin: 0;
+		color: var(--muted);
+	}
+	.side {
+		border-left: 1px solid var(--line);
+		background: var(--card);
 	}
 	.form {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
+		gap: 14px;
 	}
 	.two {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 16px;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 12px;
 	}
 	.area {
 		height: auto;
@@ -276,64 +352,17 @@
 	}
 	.warn {
 		margin: 0;
-		font-size: 13.5px;
+		font-size: 13px;
 		color: var(--danger);
 	}
-	.preview {
-		position: sticky;
-		top: calc(var(--bar-h) + 20px);
-	}
-	.img {
-		max-width: 320px;
-		margin: 0 auto;
-		border-radius: var(--radius-sm);
-		overflow: hidden;
-		box-shadow: 0 0 0 1px var(--line);
-	}
-	.img :global(svg) {
-		display: block;
-		width: 100%;
-		height: auto;
-	}
-	.actions {
-		display: flex;
-		justify-content: center;
-		gap: 8px;
-		margin-top: 20px;
-	}
-	.payload {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		margin: 20px 0 0;
-		padding-top: 16px;
-		border-top: 1px solid var(--line);
-	}
-	.payload span {
-		font-size: 13px;
-		color: var(--faint);
-	}
-	.payload code {
-		font-family: var(--font-mono);
-		font-size: 13px;
-		word-break: break-all;
-	}
-	.empty {
-		margin: 40px 0;
-		text-align: center;
-		color: var(--faint);
-	}
-	@media (max-width: 1000px) {
-		.layout {
-			grid-template-columns: 1fr;
+	@media (max-width: 960px) {
+		.body {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: minmax(320px, 1fr) auto;
 		}
-		.preview {
-			position: static;
-		}
-	}
-	@media (max-width: 640px) {
-		.two {
-			grid-template-columns: 1fr;
+		.side {
+			border-left: 0;
+			border-top: 1px solid var(--line);
 		}
 	}
 </style>

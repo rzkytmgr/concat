@@ -7,10 +7,12 @@
 	const transform = (input: string) => reverseText(input, mode);
 </script>
 
-<TextTransform id="rev" {transform} outputLabel="Reversed">
+<TextTransform id="rev" name="Reverse text" {transform} outputLabel="Reversed" sample={'Hello world 👍🏽\nsecond line here\nthird line'} okLabel="Reversed">
 	{#snippet options()}
+		<span class="opt-label" aria-hidden="true">Reverse</span>
 		<Segmented
 			label="What to reverse"
+			size="sm"
 			bind:value={mode}
 			options={[
 				{ value: 'characters', label: 'Characters' },

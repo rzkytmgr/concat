@@ -2,7 +2,6 @@
 	import { gradientCss, type Gradient } from '@concat/core';
 	import Segmented from '#lib/components/Segmented.svelte';
 	import CodeView from '#lib/components/CodeView.svelte';
-	import CopyButton from '#lib/components/CopyButton.svelte';
 
 	type Stop = { id: number; color: string; pos: number };
 	let seq = 3;
@@ -108,115 +107,150 @@
 		angle = p.angle;
 		selected = stops[0].id;
 	}
+
+	let copied = $state(false);
+	async function copy() {
+		try {
+			await navigator.clipboard.writeText(code);
+			copied = true;
+			setTimeout(() => (copied = false), 1400);
+		} catch {
+			copied = false;
+		}
+	}
+	const typeName = $derived(type === 'linear' ? 'Linear' : type === 'radial' ? 'Radial' : 'Conic');
 </script>
 
-<div class="layout">
-	<div class="stage card" style:background={css} role="img" aria-label="Gradient preview"></div>
+<div class="ws">
+	<div class="ws-menubar" role="toolbar" aria-label="Gradient generator">
+		<div class="ws-group">
+			<button type="button" class="ws-mb" onclick={copy} title="Copy the CSS">
+				{#if copied}
+					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+				{:else}
+					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5V3.5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M3.5 5.5h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z" /></svg>
+				{/if}
+				<span aria-live="polite">{copied ? 'Copied' : 'Copy CSS'}</span>
+			</button>
+			<span class="ws-sep" aria-hidden="true"></span>
+			<button type="button" class="ws-mb" onclick={reverse} title="Mirror every stop">Reverse</button>
+			<button type="button" class="ws-mb" onclick={spread} title="Put the stops at equal distances">Space evenly</button>
+		</div>
+		<div class="ws-group ws-options">
+			<span class="opt-label" aria-hidden="true">Type</span>
+			<Segmented
+				label="Type"
+				size="sm"
+				bind:value={type}
+				options={[
+					{ value: 'linear', label: 'Linear' },
+					{ value: 'radial', label: 'Radial' },
+					{ value: 'conic', label: 'Conic' }
+				]}
+			/>
+			<label class="switch"><input type="checkbox" bind:checked={repeating} /> Repeating</label>
+		</div>
+	</div>
 
-	<section class="card panel">
-		<div class="body">
-			<div class="field">
-				<span class="field-label">Type</span>
-				<Segmented
-					label="Type"
-					bind:value={type}
-					block
-					options={[
-						{ value: 'linear', label: 'Linear' },
-						{ value: 'radial', label: 'Radial' },
-						{ value: 'conic', label: 'Conic' }
-					]}
-				/>
+	<div class="body">
+		<section class="ws-pane main" aria-label="Preview">
+			<div class="stage">
+				<div class="preview" style:background={css} role="img" aria-label="Gradient preview"></div>
 			</div>
+			<div class="code">
+				<CodeView value={code} lang="css" label="Gradient CSS" rows={2} />
+			</div>
+		</section>
 
-			{#if type !== 'radial'}
-				<div class="field">
-					<label class="field-label" for="g-angle">{type === 'conic' ? 'Start angle' : 'Angle'} <span class="val">{angle}°</span></label>
-					<input id="g-angle" type="range" min="0" max="360" bind:value={angle} />
+		<aside class="side ws-side" aria-label="Gradient settings">
+			<section class="side-section" aria-labelledby="g-stops">
+				<h2 id="g-stops">Color stops <span class="dim">click the bar to add one</span></h2>
+				<!-- svelte-ignore a11y_click_events_have_key_events -->
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div class="track" bind:this={track} style:background={trackCss} onclick={onTrack}>
+					{#each stops as st (st.id)}
+						<button
+							type="button"
+							class="handle"
+							class:sel={st.id === selected}
+							style:left="{st.pos}%"
+							style:--c={st.color}
+							aria-label="Stop {st.color} at {st.pos}%"
+							onpointerdown={(e) => drag(e, st)}
+							onkeydown={(e) => keyMove(e, st)}
+							onfocus={() => (selected = st.id)}
+						></button>
+					{/each}
 				</div>
-			{:else}
-				<div class="field">
-					<span class="field-label">Shape</span>
+				{#if current}
+					<div class="stop">
+						<input type="color" value={/^#[0-9a-f]{6}$/i.test(current.color) ? current.color : '#000000'} oninput={(e) => (current.color = e.currentTarget.value)} aria-label="Stop color" />
+						<input class="ws-input hex" bind:value={current.color} aria-label="Stop color as hex" spellcheck="false" />
+						<input class="ws-input num" type="number" min="0" max="100" bind:value={current.pos} aria-label="Stop position in percent" />
+						<span class="pct">%</span>
+						<button type="button" class="ws-link" onclick={() => remove(current.id)} disabled={stops.length <= 2}>Remove</button>
+					</div>
+				{/if}
+			</section>
+
+			<section class="side-section" aria-labelledby="g-dir">
+				<h2 id="g-dir">{type === 'linear' ? 'Direction' : type === 'radial' ? 'Shape and center' : 'Start and center'}</h2>
+				{#if type !== 'radial'}
+					<label class="side-field">
+						<span>{type === 'conic' ? 'Start angle' : 'Angle'} <b>{angle}°</b></span>
+						<input id="g-angle" type="range" min="0" max="360" bind:value={angle} />
+					</label>
+				{:else}
 					<Segmented
 						label="Shape"
+						size="sm"
 						bind:value={shape}
 						options={[
 							{ value: 'circle', label: 'Circle' },
 							{ value: 'ellipse', label: 'Ellipse' }
 						]}
 					/>
-				</div>
-			{/if}
-			{#if type !== 'linear'}
-				<div class="two">
-					<div class="field">
-						<label class="field-label" for="g-x">Center X <span class="val">{x}%</span></label>
-						<input id="g-x" type="range" min="0" max="100" bind:value={x} />
+				{/if}
+				{#if type !== 'linear'}
+					<div class="two">
+						<label class="side-field">
+							<span>Center X <b>{x}%</b></span>
+							<input id="g-x" type="range" min="0" max="100" bind:value={x} />
+						</label>
+						<label class="side-field">
+							<span>Center Y <b>{y}%</b></span>
+							<input id="g-y" type="range" min="0" max="100" bind:value={y} />
+						</label>
 					</div>
-					<div class="field">
-						<label class="field-label" for="g-y">Center Y <span class="val">{y}%</span></label>
-						<input id="g-y" type="range" min="0" max="100" bind:value={y} />
-					</div>
-				</div>
-			{/if}
+				{/if}
+			</section>
 
-			<div class="field">
-				<span class="field-label">Color stops <span class="val">click the bar to add one</span></span>
-				<!-- svelte-ignore a11y_click_events_have_key_events -->
-				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div class="track" bind:this={track} style:background={trackCss} onclick={onTrack}>
-					{#each stops as s (s.id)}
-						<button
-							type="button"
-							class="handle"
-							class:sel={s.id === selected}
-							style:left="{s.pos}%"
-							style:--c={s.color}
-							aria-label="Stop {s.color} at {s.pos}%"
-							onpointerdown={(e) => drag(e, s)}
-							onkeydown={(e) => keyMove(e, s)}
-							onfocus={() => (selected = s.id)}
-						></button>
+			<section class="side-section" aria-labelledby="g-presets">
+				<h2 id="g-presets">Presets</h2>
+				<div class="presets">
+					{#each PRESETS as p (p.name)}
+						<button type="button" class="preset" onclick={() => preset(p)} style:background={`linear-gradient(${p.angle}deg, ${p.stops.map(([c, s]) => `${c} ${s}%`).join(', ')})`}>
+							<span>{p.name}</span>
+						</button>
 					{/each}
 				</div>
-			</div>
-
-			{#if current}
-				<div class="stop">
-					<input type="color" value={/^#[0-9a-f]{6}$/i.test(current.color) ? current.color : '#000000'} oninput={(e) => (current.color = e.currentTarget.value)} aria-label="Stop color" />
-					<input class="input is-data hex" bind:value={current.color} aria-label="Stop color as hex" spellcheck="false" />
-					<input class="input num" type="number" min="0" max="100" bind:value={current.pos} aria-label="Stop position in percent" />
-					<span class="pct">%</span>
-					<button type="button" class="btn quiet" onclick={() => remove(current.id)} disabled={stops.length <= 2}>Remove</button>
-				</div>
-			{/if}
-
-			<div class="acts">
-				<button type="button" class="btn quiet" onclick={reverse}>Reverse</button>
-				<button type="button" class="btn quiet" onclick={spread}>Space evenly</button>
-				<label class="switch"><input type="checkbox" bind:checked={repeating} /> Repeating</label>
-			</div>
-		</div>
-	</section>
-</div>
-
-<div class="presets" aria-label="Presets">
-	{#each PRESETS as p (p.name)}
-		<button type="button" class="preset" onclick={() => preset(p)} style:background={`linear-gradient(${p.angle}deg, ${p.stops.map(([c, s]) => `${c} ${s}%`).join(', ')})`}>
-			<span>{p.name}</span>
-		</button>
-	{/each}
-</div>
-
-<section class="card out" aria-labelledby="g-css">
-	<div class="card-head">
-		<h2 class="card-title" id="g-css">CSS</h2>
-		<div class="card-actions"><CopyButton value={code} label="Copy CSS" /></div>
+			</section>
+		</aside>
 	</div>
-	<CodeView value={code} lang="css" label="Gradient CSS" />
-</section>
 
-<div class="notes">
+	<footer class="ws-status">
+		<span class="ws-state ok"><span class="ws-dot" aria-hidden="true"></span>{repeating ? 'Repeating ' : ''}{typeName.toLowerCase()} gradient</span>
+		<span class="ws-counts">
+			<span>{stops.length} stops</span>
+			{#if type !== 'radial'}<span>{angle}°</span>{/if}
+			{#if type !== 'linear'}<span>at {x}% {y}%</span>{/if}
+		</span>
+		<span class="ws-local">Made in this tab · nothing is uploaded</span>
+	</footer>
+</div>
+
+<div class="ws-notes">
+	<div class="notes">
 	<p>
 		Drag the handles under the bar to move a stop, or use the arrow keys after focusing one (hold Shift for steps of 10).
 		Delete removes the focused stop. Stops are written in order of position, so dragging one past another simply swaps
@@ -227,32 +261,73 @@
 		three gradient types. Colors blend in sRGB, which can look gray in the middle when two colors are opposite each other;
 		adding a stop with a brighter color in between avoids that.
 	</p>
+	</div>
 </div>
 
 <style>
-	.layout {
+	svg {
+		width: 15px;
+		height: 15px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	/* The preview takes the space; settings on the right. */
+	.body {
 		display: grid;
-		grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
-		gap: 20px;
-		align-items: stretch;
+		grid-template-columns: minmax(0, 1fr) 340px;
+		flex: 1;
+		min-height: 0;
+	}
+	.main {
+		min-height: 0;
 	}
 	.stage {
-		min-height: 380px;
-		border: 1px solid var(--line);
+		flex: 1;
+		min-height: 0;
+		padding: 32px;
+		background: repeating-conic-gradient(var(--well) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px;
 	}
-	.body {
+	.preview {
+		width: 100%;
+		height: 100%;
+		border-radius: var(--radius-lg);
+		box-shadow: 0 8px 30px -12px rgb(0 0 0 / 0.35);
+	}
+	.code {
+		flex: none;
+		border-top: 1px solid var(--line);
+	}
+	/* Two lines of CSS, flush with the frame. */
+	.code :global(.editor) {
+		border: 0;
+		border-radius: 0;
+		resize: none;
+	}
+	.side {
+		border-left: 1px solid var(--line);
+		background: var(--card);
+	}
+	.dim {
+		margin-left: 4px;
+		font-weight: 400;
+		letter-spacing: 0;
+		text-transform: none;
+		color: var(--faint);
+	}
+	.side-field {
 		display: flex;
 		flex-direction: column;
-		gap: 18px;
-		padding: 20px 24px 22px;
+		gap: 6px;
+		font-size: 12.5px;
+		color: var(--muted);
 	}
-	.field {
-		margin: 0;
-	}
-	.val {
-		margin-left: 6px;
-		font-weight: 400;
-		color: var(--faint);
+	.side-field b {
+		margin-left: 4px;
+		font-weight: 500;
+		color: var(--text);
 	}
 	input[type='range'] {
 		width: 100%;
@@ -260,13 +335,13 @@
 	}
 	.two {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 16px;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 12px;
 	}
 	.track {
 		position: relative;
 		height: 28px;
-		margin: 4px 10px 18px;
+		margin: 2px 10px 22px;
 		border-radius: 6px;
 		box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
 		cursor: copy;
@@ -291,61 +366,65 @@
 	.stop {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: 6px;
+		font-size: 13px;
 	}
 	.stop input[type='color'] {
-		width: 40px;
-		height: 40px;
+		flex: none;
+		width: 32px;
+		height: 30px;
 		padding: 2px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-sm);
 		background: var(--card);
 	}
 	.hex {
-		width: 110px;
+		width: 92px;
 	}
 	.num {
-		width: 72px;
+		width: 58px;
 	}
 	.pct {
+		margin-left: -2px;
 		color: var(--faint);
-		margin-left: -4px;
 	}
-	.acts {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px 12px;
+	.stop .ws-link {
+		margin-left: auto;
 	}
 	.presets {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-		gap: 10px;
-		margin: 20px 0;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 8px;
 	}
 	.preset {
 		display: flex;
 		align-items: flex-end;
-		height: 64px;
-		padding: 8px 10px;
+		height: 52px;
+		padding: 6px;
 		border: 1px solid var(--line);
-		border-radius: var(--radius-lg);
+		border-radius: var(--radius);
 		cursor: pointer;
 	}
 	.preset span {
-		padding: 1px 8px;
+		padding: 1px 7px;
 		border-radius: 999px;
 		background: rgb(255 255 255 / 0.85);
-		font-size: 12px;
+		font-size: 11.5px;
 		font-weight: 600;
 		color: #111;
 	}
-	@media (max-width: 1000px) {
-		.layout {
-			grid-template-columns: 1fr;
+	.switch {
+		font-size: 13.5px;
+	}
+	@media (max-width: 960px) {
+		.body {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: minmax(240px, 1fr) auto;
 		}
-		.stage {
-			min-height: 240px;
+		.side {
+			max-height: 45%;
+			border-left: 0;
+			border-top: 1px solid var(--line);
 		}
 	}
 </style>
